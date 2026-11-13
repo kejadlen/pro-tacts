@@ -392,6 +392,12 @@ module ProTacts
           pair
         }
       end
+
+      # The text a search matches the address against: its fields, so
+      # the po box no screen shows finds nothing (ADDRESS_COMPONENTS),
+      # less the empty ones, so a key written before 018 still matches.
+      #: () -> String
+      def search_text = fields.values.reject(&:empty?).join(" ")
     end
 
     # What one group lends a contact: its addresses at their positions
