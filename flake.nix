@@ -15,7 +15,6 @@
             # fd and entr, for `rake dev`.
             packages = [ pkgs.ruby_4_0 pkgs.fd pkgs.entr ];
 
-            RANGER_DEFAULT_BACKLOG = "pro-tacts";
             RUBYOPT = "--enable-frozen-string-literal";
           };
         });
