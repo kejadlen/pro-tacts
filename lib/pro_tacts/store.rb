@@ -2,6 +2,7 @@ require "date"
 require "digest"
 require "json"
 require "pathname"
+require "sentry-ruby"
 require "sequel"
 
 require "pro_tacts/admin/search"
@@ -1604,8 +1605,28 @@ module ProTacts
         id
       }
       leftover = ids.each_index.select { ids[it].nil? }
-      ids[leftover.fetch(0)] = unclaimed.keys.fetch(0) if leftover.length == 1 && unclaimed.length == 1
+      if leftover.length == 1 && unclaimed.length == 1
+        ids[leftover.fetch(0)] = unclaimed.keys.fetch(0)
+      elsif !leftover.empty?
+        report_dropped_address_ids(unclaimed.length)
+      end
       rewrite_addresses(entity_id, addresses.zip(ids))
+    end
+
+    # Rows a write deleted while new addresses arrived beside them, any
+    # of which may be one of those rows edited: whatever named the ids
+    # now names nothing, though the address may still be on the card.
+    # A deletion with nothing arriving beside it loses nothing, since
+    # the address is gone. The message carries no card content
+    # (AGENTS.md, "Errors").
+    #: (Integer count) -> void
+    def report_dropped_address_ids(count)
+      return if count.zero?
+
+      Sentry.capture_message(
+        "a write dropped #{count} address id(s) it could not pair with the addresses that replaced them",
+        level: :error,
+      )
     end
 
     # The entity's rows as `pairs` lists them: each address at its

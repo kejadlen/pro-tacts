@@ -2289,6 +2289,10 @@ class StoreTest < Minitest::Test
         store.put("aiden", ProTacts::Admin::CardForm.composed_card(vcard(AIDEN), own, nil))
         store.set_group_components(group, lent, nil)
         served = store.contact("aiden")
+        # The setup's put replaces the last case's addresses with new
+        # ones, which reports the ids it drops; only the untouched put
+        # is under test.
+        clear_sentry_events
 
         after = store.put("aiden", served.vcard, client: true)
 
@@ -3346,11 +3350,12 @@ class StoreTest < Minitest::Test
 
       assert_equal ids, address_ids(store, entity_of(store, "aiden"))
       assert_equal "3 Short Road", store.contact("aiden").addresses.fetch(1).street
+      assert_empty sentry_messages
     end
   end
 
   # Two edits at once could pair either way round, so neither keeps an
-  # id rather than one taking the other's.
+  # id rather than one taking the other's, and the loss is reported.
   def test_two_edits_at_once_are_new_addresses
     with_store({"aiden" => AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")}) do |store|
       ids = address_ids(store, entity_of(store, "aiden"))
@@ -3359,6 +3364,8 @@ class StoreTest < Minitest::Test
       store.put("aiden", vcard(served.sub("1 Long", "4 Long").sub("2 Short", "3 Short")))
 
       assert_empty address_ids(store, entity_of(store, "aiden")) & ids
+      assert_equal ["a write dropped 2 address id(s) it could not pair with the addresses that replaced them"],
+                   sentry_messages
     end
   end
 
@@ -3377,6 +3384,7 @@ class StoreTest < Minitest::Test
       ids = address_ids(store, id)
       assert_equal kept, ids.fetch(0)
       refute_includes ids, deleted
+      assert_empty sentry_messages
     end
   end
 
