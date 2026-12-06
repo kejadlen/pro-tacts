@@ -90,7 +90,12 @@ served_before = lambda { |stored, birthday, lenders|
 
 Sequel.migration do
   up do
+    # An address has an id of its own, so that something can name it
+    # across the writes that rewrite its entity's list
+    # (docs/plans/2026-12-05-address-ids.md). AUTOINCREMENT, so that a
+    # deleted address's id is never handed to another.
     create_table(:addresses, strict: true) do
+      primary_key :id
       foreign_key :entity_id, :entities, type: String, text: true, null: false, on_delete: :cascade
       Integer :position, null: false
       String :po_box, text: true, null: false
@@ -103,7 +108,7 @@ Sequel.migration do
       String :label, text: true
       String :parameters, text: true, null: false
       String :companions, text: true, null: false
-      primary_key [:entity_id, :position]
+      unique [:entity_id, :position]
     end
 
     create_table(:notes, strict: true) do

@@ -3303,6 +3303,152 @@ class StoreTest < Minitest::Test
     end
   end
 
+  ## Address ids
+
+  OTHER_ADDRESS = "ADR:;;2 Short Road;;;;" #: String
+
+  def test_a_put_saying_the_same_addresses_keeps_their_ids
+    two = AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")
+
+    with_store({"aiden" => two}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s))
+
+      assert_equal 2, ids.length
+      assert_equal ids, address_ids(store, entity_of(store, "aiden"))
+    end
+  end
+
+  def test_a_reorder_moves_each_address_with_its_id
+    other = HOUSEHOLD.with(street: "9 Calculus Close")
+
+    with_store do |store|
+      id = store.create_group(name: nil)
+      store.set_group_components(id, [HOUSEHOLD, other], nil)
+      ids = address_ids(store, id)
+
+      store.set_group_components(id, [other, HOUSEHOLD], nil)
+
+      assert_equal ids.reverse, address_ids(store, id)
+    end
+  end
+
+  # One address left over on each side is that address edited, so a
+  # move keeps the id the Christmas list names it by.
+  def test_an_edit_of_one_address_keeps_its_id
+    edited = OTHER_ADDRESS.sub("2 Short", "3 Short")
+
+    with_store({"aiden" => AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub(OTHER_ADDRESS, edited)))
+
+      assert_equal ids, address_ids(store, entity_of(store, "aiden"))
+      assert_equal "3 Short Road", store.contact("aiden").addresses.fetch(1).street
+    end
+  end
+
+  # Two edits at once could pair either way round, so neither keeps an
+  # id rather than one taking the other's.
+  def test_two_edits_at_once_are_new_addresses
+    with_store({"aiden" => AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+      served = store.contact("aiden").vcard.to_s
+
+      store.put("aiden", vcard(served.sub("1 Long", "4 Long").sub("2 Short", "3 Short")))
+
+      assert_empty address_ids(store, entity_of(store, "aiden")) & ids
+    end
+  end
+
+  def test_a_deleted_addresses_id_is_never_handed_out_again
+    other = HOUSEHOLD.with(street: "9 Calculus Close")
+    third = HOUSEHOLD.with(street: "11 Calculus Close")
+
+    with_store do |store|
+      id = store.create_group(name: nil)
+      store.set_group_components(id, [HOUSEHOLD, other], nil)
+      kept, deleted = address_ids(store, id)
+
+      store.set_group_components(id, [HOUSEHOLD], nil)
+      store.set_group_components(id, [HOUSEHOLD, third], nil)
+
+      ids = address_ids(store, id)
+      assert_equal kept, ids.fetch(0)
+      refute_includes ids, deleted
+    end
+  end
+
+  # The edit names its row by position (EditedContact::AddressEdit),
+  # so the group's address keeps its id whatever else the PUT moved.
+  def test_a_members_edit_of_a_lent_address_keeps_the_groups_id
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
+      ids = address_ids(store, id)
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS)))
+
+      assert_equal ids, address_ids(store, id)
+      assert_equal "8 Calculus Close", store.group(id).addresses.fetch(0).street
+    end
+  end
+
+  def test_a_members_deletion_of_a_lent_address_leaves_the_others_ids
+    other = "ADR;TYPE=work:;;9 Calculus Close;London;England;NW1 1AB;United Kingdom"
+
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, other])
+      _, kept = address_ids(store, id)
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub("#{RENDERED_ADDRESS}\r\n", "")))
+
+      assert_equal [kept], address_ids(store, id)
+    end
+  end
+
+  # Whatever two lists a write goes between, every address the two
+  # share keeps a row that said what it says, at most one row is kept
+  # for an address it did not say (the edit), and every other row is
+  # newer than any the entity had. Drawn from a few addresses, so that
+  # the lists share some and repeat some.
+  def test_a_rewrite_keeps_an_id_only_for_the_address_it_named
+    Dir.mktmpdir do |dir|
+      template = Pathname.new(dir) / "template.db"
+      ProTacts::Store.connect(template) {}
+      runs = 0
+      Hegel.test(test_cases: 50) do |tc|
+        path = Pathname.new(dir) / "#{runs += 1}.db"
+        FileUtils.cp(template, path)
+        ProTacts::Store.connect(path) do |store|
+          pool = tc.draw(arrays(read_addresses, min_size: 1, max_size: 3))
+          before = tc.draw(arrays(sampled_from(pool), max_size: 4))
+          after = tc.draw(arrays(sampled_from(pool), max_size: 4))
+          id = store.create_group(name: nil)
+          store.set_group_components(id, before, nil)
+          old = address_ids(store, id).zip(before).to_h
+
+          store.set_group_components(id, after, nil)
+
+          ids = address_ids(store, id)
+          assert_equal ids.uniq, ids
+          assert_equal after, store.group(id).addresses
+          rows = ids.zip(after)
+          same, rest = rows.partition { |row, address| old[row]&.reads_as?(address) }
+          edited, added = rest.partition { |row, _| old.key?(row) }
+          left = before.dup
+          shared = after.count { |address|
+            index = left.index { it.reads_as?(address) }
+            left.delete_at(index) if index
+          }
+          assert_equal shared, same.length
+          assert_operator edited.length, :<=, 1
+          added.each { |row, _| assert_operator row, :>, old.keys.max || 0 }
+        end
+      end
+    end
+  end
+
   # Each run starts from a copy of one migrated database rather than
   # migrating its own, which is most of what opening a store costs.
   def test_the_change_log_keeps_its_promises_whatever_the_writes
@@ -3345,6 +3491,12 @@ class StoreTest < Minitest::Test
 
   def card_row(store, id)
     database(store)[:cards].where(id:).sole
+  end
+
+  def entity_of(store, card_id) = card_row(store, card_id).fetch(:entity_id)
+
+  def address_ids(store, entity_id)
+    database(store)[:addresses].where(entity_id:).order(:position).select_map(:id)
   end
 
   # A group by its name, for a test whose group a migration re-minted.

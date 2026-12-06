@@ -1182,15 +1182,22 @@ module ProTacts
     # The group's rows as the address edits asked for them: each edit
     # names a position in the list the member was lent (Group#addresses
     # in order), rewrites the address there, or removes the row where
-    # the member deleted what it lent. The list is written back whole,
-    # so the positions stay contiguous and a later edit's position is
-    # always the index a member reads.
+    # the member deleted what it lent. The position names the row, so
+    # an edited address keeps its id without #write_addresses' matching.
+    # The list is written back whole, so the positions stay contiguous
+    # and a later edit's position is always the index a member reads.
     #: (Array[EditedContact::AddressEdit] edits) -> void
     def apply_address_edits(edits)
       edits.group_by(&:group_id).each do |group_id, group_edits|
-        list = addresses_of(group_id) #: Array[ContactDetails::Address?]
-        group_edits.each { list[it.position] = it.address }
-        write_addresses(group_id, list.compact)
+        edited = group_edits.to_h {
+          [it.position, it.address] #: [Integer, ContactDetails::Address?]
+        }
+        rows = addresses_dataset.where(entity_id: group_id).order(:position).all
+        pairs = rows.each_with_index.filter_map { |row, position|
+          address = edited.fetch(position) { address_from(row) }
+          [address, row.fetch(:id).to_i] if address #: [ContactDetails::Address, Integer?]?
+        }
+        rewrite_addresses(group_id, pairs)
       end
     end
 
@@ -1520,7 +1527,7 @@ module ProTacts
     # empty list, and no note as nil.
     #: (Array[String]? ids) -> Hash[String, [Array[ContactDetails::Address], String?]]
     def components_by_card(ids)
-      scope = ids ? cards.where(id: ids) : cards
+      scope = ids ? cards.where(Sequel[:cards][:id] => ids) : cards
       addresses = scope.join(:addresses, entity_id: :entity_id)
         .order(Sequel[:cards][:id], :position)
         .select(Sequel[:cards][:id], :po_box, :extended, :street, :locality, :region, :postal_code, :country, :label,
@@ -1580,12 +1587,40 @@ module ProTacts
       write_note(entity_id, note)
     end
 
+    # The entity's whole new address list, keeping a row, and the id
+    # that names it, for each address that says what the row says, and
+    # for the one address left over where one row is left over too: an
+    # edit of that address. Any other leftover is a deletion and an
+    # addition, since pairing them would be a guess
+    # (docs/plans/2026-12-05-address-ids.md).
     #: (String entity_id, Array[ContactDetails::Address] addresses) -> void
     def write_addresses(entity_id, addresses)
-      addresses_dataset.where(entity_id:).delete
-      addresses.each.with_index do |address, position|
-        addresses_dataset.insert(
-          entity_id:,
+      unclaimed = addresses_dataset.where(entity_id:).order(:position).all.to_h {
+        [it.fetch(:id).to_i, address_from(it)] #: [Integer, ContactDetails::Address]
+      }
+      ids = addresses.map { |address|
+        id, = unclaimed.find { |_, row| row.reads_as?(address) }
+        unclaimed.delete(id) if id
+        id
+      }
+      leftover = ids.each_index.select { ids[it].nil? }
+      ids[leftover.fetch(0)] = unclaimed.keys.fetch(0) if leftover.length == 1 && unclaimed.length == 1
+      rewrite_addresses(entity_id, addresses.zip(ids))
+    end
+
+    # The entity's rows as `pairs` lists them: each address at its
+    # index, written onto the row its id names or onto a new row where
+    # the id is nil, and every row no pair names deleted. A kept row is
+    # updated rather than reinserted, so its id stays its own; the
+    # positions step aside first, or an update would land one row on a
+    # position another still holds.
+    #: (String entity_id, Array[[ContactDetails::Address, Integer?]] pairs) -> void
+    def rewrite_addresses(entity_id, pairs)
+      rows = addresses_dataset.where(entity_id:)
+      rows.exclude(id: pairs.filter_map(&:last)).delete
+      rows.update(position: Sequel.lit("-1 - position"))
+      pairs.each.with_index do |(address, id), position|
+        columns = {
           position:,
           po_box: address.po_box,
           extended: address.extended,
@@ -1597,7 +1632,12 @@ module ProTacts
           label: address.label,
           parameters: address.parameters.to_json,
           companions: address.companions.to_json,
-        )
+        }
+        if id
+          rows.where(id:).update(columns)
+        else
+          addresses_dataset.insert(entity_id:, **columns)
+        end
       end
     end
 
@@ -1610,13 +1650,6 @@ module ProTacts
       else
         notes.where(entity_id:).delete
       end
-    end
-
-    # An entity's addresses in order — the list an AddressEdit's
-    # positions name (#apply_address_edits).
-    #: (String entity_id) -> Array[ContactDetails::Address]
-    def addresses_of(entity_id)
-      addresses_dataset.where(entity_id:).order(:position).all.map { address_from(it) }
     end
 
     # A group's components as the lines a member's card composes them

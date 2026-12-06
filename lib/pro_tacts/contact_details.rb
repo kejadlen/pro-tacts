@@ -426,6 +426,19 @@ module ProTacts
       # less the empty ones, so a key written before 018 still matches.
       #: () -> String
       def search_text = fields.values.reject(&:empty?).join(" ")
+
+      # Whether `other` says what this address says: its seven
+      # components and its label. Not its parameters or companions, for
+      # EditedContact#unedited_address?'s reason, and not `lent_by`,
+      # which says where a row came from.
+      #: (Address other) -> bool
+      def reads_as?(other)
+        said = ->(address) {
+          [address.po_box, address.extended, address.street, address.locality, address.region,
+           address.postal_code, address.country, address.label]
+        }
+        said.(self) == said.(other)
+      end
     end
 
     # What one group lends a contact: its addresses at their positions
