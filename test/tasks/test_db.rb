@@ -56,12 +56,33 @@ class DbTasksTest < Minitest::Test
 
       assert_equal AIDEN, (root / "dump" / "cards" / "aiden.vcf").binread
       assert_equal(
-        {"aiden" => [{"po_box" => "", "extended" => "", "street" => "7 Calculus Close", "locality" => "London",
+        {"aiden" => [{"id" => address_ids(store).fetch(0),
+                      "po_box" => "", "extended" => "", "street" => "7 Calculus Close", "locality" => "London",
                       "region" => "", "postal_code" => "", "country" => "", "label" => "home",
                       "parameters" => [%w[type pref]], "companions" => ["X-ABADR:gb"]}]},
         YAML.safe_load((root / "dump" / "addresses.yml").read)
       )
       assert_equal({"aiden" => "Gate code 1854."}, YAML.safe_load((root / "dump" / "notes.yml").read))
+    end
+  end
+
+  # A group's addresses carry their ids too: a link can name a group's
+  # address as well as a card's.
+  def test_the_dump_writes_a_groups_addresses_with_their_ids
+    address = ProTacts::Contact::Address.new(
+      po_box: "", extended: "", street: "7 Calculus Close", locality: "London", region: "", postal_code: "",
+      country: ""
+    )
+
+    with_store do |store, root|
+      group = store.create_group(name: "Booles")
+      store.set_group_components(group, [address, address.with(street: "9 Calculus Close")], nil)
+
+      dump(store, root)
+
+      dumped = YAML.safe_load((root / "dump" / "groups" / "#{group}.yml").read).fetch("addresses")
+      assert_equal address_ids(store), dumped.map { it.fetch("id") }
+      assert_equal ["7 Calculus Close", "9 Calculus Close"], dumped.map { it.fetch("street") }
     end
   end
 
@@ -182,6 +203,12 @@ class DbTasksTest < Minitest::Test
   end
 
   def vcard(bytes) = ProTacts::VCard.new(bytes)
+
+  # Read around the store, which hands out no id, so the test does not
+  # take the dump's word for what the rows hold.
+  def address_ids(store)
+    store.instance_variable_get(:@database)[:addresses].order(:entity_id, :position).select_map(:id)
+  end
 
   # The dump straight from the class it lives in; what varies per test
   # is exactly what the constructor takes.

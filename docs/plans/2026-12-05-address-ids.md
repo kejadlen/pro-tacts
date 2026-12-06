@@ -57,8 +57,10 @@ A member's edit to a lent address skips the matching. The edit names
 the group's row by its position, so the row keeps its id however
 much else the PUT moved.
 
-## Left for the Christmas list
+## The dump
 
-The dump does not record address ids yet. Nothing refers to an id
-until Christmas-list entries exist, so the dump starts carrying ids
-when the list lands.
+The dump writes each address with its id first (`tasks/db.rake`), a
+card's and a group's alike, so a link restored from a dump names the
+address it named before. `Address` itself carries no id: two addresses
+that say the same thing stay equal whichever rows hold them, so the
+store hands the id out beside the address (`Store::StoredAddress`).

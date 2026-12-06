@@ -104,10 +104,18 @@ module ProTacts
 
     # What cannot be rebuilt, read whole: the stored cards by id, the
     # birthdays, addresses, and notes by card id, the groups, their
-    # photos by group id, and the books — the name each named one goes
-    # by, keyed by login. What `rake db:dump` writes (tasks/db.rake).
+    # addresses and photos by group id, and the books — the name each
+    # named one goes by, keyed by login. What `rake db:dump` writes
+    # (tasks/db.rake).
     # @rbs skip
-    Snapshot = Data.define(:cards, :birthdays, :addresses, :notes, :groups, :group_photos, :books)
+    Snapshot = Data.define(:cards, :birthdays, :addresses, :notes, :groups, :group_addresses, :group_photos, :books)
+
+    # An address beside the id its row goes by, which the Address
+    # itself does not carry: the id is the store's, and two addresses
+    # that say the same thing are equal whichever rows hold them
+    # (docs/plans/2026-12-05-address-ids.md).
+    # @rbs skip
+    StoredAddress = Data.define(:id, :address)
 
     # A group as a picker names it: enough to show it and to submit it,
     # and no more. A Group carries the lines it lends and the ids of
@@ -212,17 +220,24 @@ module ProTacts
     #: () -> Snapshot
     def snapshot
       @database.transaction(mode: :deferred) do
-        own = components_by_card(nil)
+        stored = stored_addresses_by_entity
+        card_rows = cards.order(:id).all
+        whole_groups = all_groups
         Snapshot.new(
-          cards: cards.order(:id).all.to_h {
+          cards: card_rows.to_h {
             [it.fetch(:id).to_s, it.fetch(:vcard).to_s] #: [String, String]
           },
           birthdays: birthdays_by_id,
-          addresses: own.transform_values(&:first).reject { |_, addresses| addresses.empty? },
-          notes: own.filter_map { |id, (_, note)|
-            [id, note] if note #: [String, String]?
+          addresses: card_rows.filter_map { |row|
+            addresses = stored[row.fetch(:entity_id).to_s]
+            [row.fetch(:id).to_s, addresses] if addresses #: [String, Array[StoredAddress]]?
           }.to_h,
-          groups: all_groups,
+          notes: notes.join(:cards, entity_id: :entity_id).order(Sequel[:cards][:id])
+            .select(Sequel[:cards][:id], :text).all.to_h {
+              [it.fetch(:id).to_s, it.fetch(:text).to_s] #: [String, String]
+            },
+          groups: whole_groups,
+          group_addresses: stored.slice(*whole_groups.map(&:id)),
           group_photos: group_photos.order(:group_id).select_map(:group_id).to_h { |id|
             photo = group_photo(id.to_s) || raise("group #{id}'s photo went missing mid-snapshot")
             [id.to_s, photo] #: [String, ContactDetails::Photo]
@@ -1520,6 +1535,15 @@ module ProTacts
       addresses = addresses_dataset.where(entity_id:).order(:position).all.map { address_from(it) }
       note = notes.where(entity_id:).get(:text)&.to_s
       [addresses, note]
+    end
+
+    # Every entity's addresses with their ids, in order, keyed by
+    # entity id; an entity with none has no key.
+    #: () -> Hash[String, Array[StoredAddress]]
+    def stored_addresses_by_entity
+      addresses_dataset.order(:entity_id, :position).all
+        .group_by { it.fetch(:entity_id).to_s }
+        .transform_values { |rows| rows.map { StoredAddress.new(id: it.fetch(:id).to_i, address: address_from(it)) } }
     end
 
     # #components_by_entity over cards, keyed by card id: the joins a
