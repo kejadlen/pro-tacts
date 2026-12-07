@@ -34,59 +34,31 @@
 # its own spelling, and a lent version marker hashes components where
 # it hashed lines. The ctag is the change log's sequence and a sync
 # token's delta is the log after it (Store#ctag, Store#changes), so a
-# card whose served bytes moved gets an entry here, in this
-# migration's transaction — without one no client hears of the move,
-# and its next conditional PUT fails on the etag it kept. A card
-# serving the same bytes gets none, Store#fan_out's rule.
+# card holding an address or a note, or lent one, gets an entry here,
+# in this migration's transaction — without one no client hears of
+# the move, and its next conditional PUT fails on the etag it kept. A
+# card holding neither serves the bytes it did and gets none; one
+# whose bytes happen not to move is logged anyway, which costs a
+# client one refetch.
 #
 # The entry is a `put`, Store#reid's action for the server rewriting a
 # card, since this is neither the editor's save nor a group's write.
-# Its etag is the card Contact composes from the rows written here,
-# and its diff runs from the card as it served before — the
-# composition the code made until this migration, spelled out below
-# because no code composes that way any more — to that one, so a
-# card's history still replays to the card it serves. A nameless
-# group's label is its id, which 017 re-minted, so its members' diff
-# names the new id where the card they were served named the old.
+# Its etag is the card Contact composes from the rows written here.
+# Its diff runs to that card from the stored card and its birthday,
+# not from the card as it served: no code composes the old lending
+# any more, so that diff would take a copy of it here, and a dump
+# taken before the deploy holds the card as it was. So a lending group's member's entry shows
+# what the group lent, and its version marker, as added.
 #
 # `text: true` and the length not read from the code, for the reasons
 # 001 and 016 record.
-require "digest"
 require "json"
 
 require "pro_tacts/birthday"
 require "pro_tacts/card_diff"
 require "pro_tacts/contact"
 require "pro_tacts/group"
-require "pro_tacts/note_sections"
 require "pro_tacts/vcard"
-
-# The card a member served before this migration: the stored card, the
-# lines each group lent it inserted (a lent NOTE as a labeled section
-# of the member's one NOTE), then the birthday and one version marker
-# per lending group — Contact#vcard as it stood, over `lenders`, each
-# group's label and lines in group-id order. A local rather than a
-# constant, for the reason 001 records.
-served_before = lambda { |stored, birthday, lenders|
-  lent = lenders.flat_map { |label, lines| lines.map { [label, it] } }
-  notes, others = lent.partition { |_, line| line[/\A[^;:]*/].to_s.casecmp?("NOTE") }
-  composed = stored.insert(others.map(&:last))
-  unless notes.empty?
-    sections = notes.map { |label, line|
-      property = ProTacts::VCard.new(line).lines.fetch(0).property
-      raise "a group lends a NOTE that will not read" if property.nil?
-
-      ProTacts::NoteSections::Section.new(label:, text: property.text)
-    }
-    member = stored.property("NOTE")&.text.to_s
-    composed = composed.replace("NOTE", ["NOTE:#{ProTacts::VCard.escape(ProTacts::NoteSections.join(member, sections))}"])
-  end
-  markers = lenders.map { |label, lines|
-    version = Digest::SHA256.hexdigest([*lines, label].join("\0"))
-    "X-PT-LENT:#{ProTacts::VCard.escape("#{label}:#{version}")}"
-  }
-  composed.insert([birthday&.to_line, *markers].compact)
-}
 
 Sequel.migration do
   up do
@@ -123,12 +95,10 @@ Sequel.migration do
     groups = self[:groups].order(:id).all.to_h { [it.fetch(:id), it] }
     label_of = ->(id) { groups.fetch(id).fetch(:name) || id }
     lines_by_group = self[:group_properties].order(:group_id, :position).to_hash_groups(:group_id, :line)
-    lenders_before = self[:group_members].where(group_id: lines_by_group.keys).order(:card_id, :group_id)
-      .to_hash_groups(:card_id, :group_id)
 
-    # Each card's served card before the move, and its stored card and
-    # components after, for the entries written once the groups have
-    # moved too.
+    # Each card's stored card before the move and after, and its
+    # components, for the entries written once the groups have moved
+    # too.
     by_card = {}
     self[:cards].order(:id).each do |row|
       id = row.fetch(:id)
@@ -136,8 +106,7 @@ Sequel.migration do
       addresses, stored = ProTacts::Contact.take_addresses(card)
       note, stored = ProTacts::Contact.take_note(stored)
       entity_id = row.fetch(:entity_id)
-      lenders = lenders_before.fetch(id, []).map { [label_of.(it), lines_by_group.fetch(it)] }
-      by_card[id] = [served_before.(card, birthdays[id], lenders), stored, addresses, note]
+      by_card[id] = [card, stored, addresses, note]
       addresses.each.with_index do |address, position|
         self[:addresses].insert(
           entity_id:,
@@ -211,16 +180,17 @@ Sequel.migration do
 
     lenders_after = self[:group_members].where(group_id: lending.keys).order(:card_id, :group_id)
       .to_hash_groups(:card_id, :group_id)
-    by_card.each do |id, (before, stored, addresses, note)|
+    by_card.each do |id, (card, stored, addresses, note)|
       lent = lenders_after.fetch(id, []).map { lending.fetch(it) }
-      after = ProTacts::Contact.new(id:, stored:, birthday: birthdays[id], addresses:, note:, lent:)
-      next if after.vcard.to_s == before.to_s
+      next if addresses.empty? && note.nil? && lent.empty?
 
+      birthday = birthdays[id]
+      after = ProTacts::Contact.new(id:, stored:, birthday:, addresses:, note:, lent:)
       self[:changes].insert(
         card_id: id,
         action: "put",
         etag: after.etag,
-        diff: ProTacts::CardDiff.between(before, after.vcard).to_json,
+        diff: ProTacts::CardDiff.between(card.insert([birthday&.to_line].compact), after.vcard).to_json,
       )
     end
   end

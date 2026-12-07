@@ -2947,9 +2947,8 @@ class StoreTest < Minitest::Test
   # or a note, or lent one, so each such card is logged at the etag
   # the store now serves — the ctag and a sync token's delta are the
   # log — and a card holding neither serves its bytes as before and is
-  # not. Each card's history opens on the card as it served at 017,
-  # spelled out here, so a history replaying to the card served now
-  # shows the logged diff starts where the client was left.
+  # not. The logged diff runs from the stored card rather than the one
+  # served at 017, so a member's shows what its group lent as added.
   def test_the_component_migration_logs_each_card_whose_served_card_moved
     own = AIDEN.sub("UID:aiden", "ADR:;;1 Long Road;;;;\r\nUID:aiden")
     xavi = ZED.gsub("znorth", "xavi").sub("FN:Zed", "FN:Xavi")
@@ -2994,15 +2993,12 @@ class StoreTest < Minitest::Test
         logged.each { assert_equal ["put", store.contact(it.card_id).etag], [it.action, it.etag] }
         assert_equal "5", store.ctag
         assert_equal store.changes_of("znorth").fetch(0).etag, store.contact("znorth").etag
-        stored.each_key do |id|
-          rebuilt = Hash.new(0)
-          store.changes_of(id).reverse_each do |change|
-            change.diff.removed.each { rebuilt[it] -= 1 }
-            change.diff.added.each { rebuilt[it] += 1 }
-          end
-          lines = ProTacts::CardDiff.between(nil, store.contact(id).vcard).added
-          assert_equal lines.tally, rebuilt.reject { |_, count| count.zero? }, id
+        logged.each do |change|
+          expected = ProTacts::CardDiff.between(vcard(stored.fetch(change.card_id)), store.contact(change.card_id).vcard)
+          assert_equal expected, change.diff, change.card_id
         end
+        assert_equal [[], []], [logged.fetch(0).diff.added, logged.fetch(0).diff.removed]
+        refute_empty logged.fetch(1).diff.added
       end
     end
   end
