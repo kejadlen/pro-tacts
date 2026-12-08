@@ -1076,7 +1076,8 @@ section > h2 {
    letter sits on the first row's name line: the row's own top
    padding, then a line box as tall as the row's (Gloss's .card > li
    sets step--1, the body's 1.55 carries), so the label's text
-   centers where the name's does. */
+   centers where the name's does. It sticks to the viewport's top
+   while its card scrolls past, and its section carries it off. */
 .letter-groups {
   display: flex;
   flex-direction: column;
@@ -1089,6 +1090,8 @@ section > h2 {
   align-items: start;
 }
 .letter-groups h3 {
+  position: sticky;
+  top: 0;
   margin: 0;
   padding-block-start: var(--gl-space-xs);
   line-height: calc(var(--gl-step--1) * 1.55);
