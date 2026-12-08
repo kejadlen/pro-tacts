@@ -62,11 +62,12 @@ module ProTacts
         end
       end
 
-      # The whole book as one multi-vCard file: every stored card's
-      # bytes in id order, the same read rake db:dump makes
-      # (Store#snapshot), joined with nothing between — each card is
-      # stored ending in its final newline, so one card's END:VCARD
-      # never rides against the next one's BEGIN. Above `r.on String`,
+      # The whole book as one multi-vCard file: every contact as a
+      # client downloads it, in id order (ContactDetails#exported) — the
+      # stored bytes alone carry no birthday, address, or note — joined
+      # with nothing between, each card ending in its final newline so
+      # one card's END:VCARD never rides against the next one's BEGIN.
+      # Above `r.on String`,
       # which would otherwise take the segment for a contact id. An
       # attachment disposition, because a download is the point here
       # where the profile's own route leaves it off for its install
@@ -74,7 +75,7 @@ module ProTacts
       r.get "export.vcf" do
         response["Content-Type"] = "text/vcard; charset=utf-8"
         response["Content-Disposition"] = 'attachment; filename="contacts.vcf"'
-        store.snapshot.cards.values.join
+        store.contacts.map { it.exported.to_s }.join
       end
 
       r.on String do |id|
@@ -92,7 +93,7 @@ module ProTacts
           # not_found handler fills in, same as the page below.
           if contact
             response["Content-Type"] = "text/html; charset=utf-8"
-            Admin::ContactsEdit.call(contact:, login: @login, back: edit_back(contact))
+            Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", back: edit_back(contact))
           end
         end
 
@@ -160,7 +161,7 @@ module ProTacts
     # than the card's etag, so an edit to a phone number keeps the
     # picture a browser holds. Roda's caching plugin answers the 304,
     # halting before the bytes are sent.
-    #: (Contact::Photo photo) -> String
+    #: (ContactDetails::Photo photo) -> String
     def serve_photo(photo)
       response["Content-Type"] = photo.mime_type
       response.cache_control(private: true, no_cache: true)
@@ -241,7 +242,13 @@ module ProTacts
         return refuse.call(contact, notice: "This contact's card carries its own birthday spelling; nothing was saved.")
       end
 
-      store.save_edit(id, Admin::CardForm.contact_card(contact, company, first, middle, last, params), birthday:)
+      store.save_edit(
+        id,
+        Admin::CardForm.contact_card(contact, company, first, middle, last, params),
+        birthday:,
+        addresses: Admin::CardForm.addresses(contact.own.addresses, params),
+        note: Admin::CardForm.note(params["note"], Admin::CardForm.note_of(contact))
+      )
       r.redirect land || "/contacts/#{id}", 303
     end
 
@@ -351,7 +358,7 @@ module ProTacts
     #: (Contact contact, ?notice: String) -> String
     def edit_screen(contact, notice: nil)
       response["Content-Type"] = "text/html; charset=utf-8"
-      Admin::ContactsEdit.call(contact:, login: @login, notice:, back: edit_back(contact))
+      Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", notice:, back: edit_back(contact))
     end
 
     # The edit's way back, named by the route rather than left to the

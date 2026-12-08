@@ -1,4 +1,5 @@
 require_relative "../test_helper"
+require_relative "../address_generators"
 require_relative "../photo_card"
 
 require "digest"
@@ -13,8 +14,10 @@ require "pro_tacts/store"
 require "pro_tacts/vcard"
 
 class StoreTest < Minitest::Test
+  include Hegel::Syntax::Methods
   include Sentry::TestHelper
   include SentryMessages
+  include AddressGenerators
 
   AIDEN = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Aiden\r\nUID:aiden\r\nEND:VCARD\r\n"
   # The no-year birthday line as macOS writes it — the shape the
@@ -403,7 +406,8 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN_BORN}) do |store|
       edited = AIDEN.sub("FN:Aiden", "FN:Aiden Smith")
 
-      contact = store.save_edit("aiden", vcard(edited), birthday: ProTacts::Birthday.new(year: 1985, month: 4, day: 12))
+      contact = store.save_edit("aiden", vcard(edited),
+                                birthday: ProTacts::Birthday.new(year: 1985, month: 4, day: 12), addresses: [], note: nil)
 
       assert_equal edited, card_row(store, "aiden").fetch(:vcard)
       composed = edited.sub("END:VCARD\r\n", "BDAY:1985-04-12\r\nEND:VCARD\r\n")
@@ -424,7 +428,7 @@ class StoreTest < Minitest::Test
   def test_an_edit_writing_the_current_birthday_keeps_it
     with_store({"aiden" => AIDEN_BORN}) do |store|
       store.save_edit("aiden", vcard(AIDEN.sub("FN:Aiden", "FN:Aiden Smith")),
-                      birthday: ProTacts::Birthday.new(year: 1985, month: 4, day: 12))
+                      birthday: ProTacts::Birthday.new(year: 1985, month: 4, day: 12), addresses: [], note: nil)
 
       assert_equal ProTacts::Birthday.new(year: 1985, month: 4, day: 12), birthday_row(store, "aiden")
       assert_includes store.contact("aiden").vcard.to_s, "BDAY:1985-04-12"
@@ -439,7 +443,8 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN_BORN}) do |store|
       stored = AIDEN_BORN.sub("BDAY:1985-04-12\r\n", "")
 
-      contact = store.save_edit("aiden", vcard(stored), birthday: ProTacts::Birthday.new(month: 4, day: 12))
+      contact = store.save_edit("aiden", vcard(stored),
+                                birthday: ProTacts::Birthday.new(month: 4, day: 12), addresses: [], note: nil)
 
       assert_equal stored, card_row(store, "aiden").fetch(:vcard)
       assert_includes contact.vcard.to_s, "BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12\r\n"
@@ -454,7 +459,7 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN_BORN}) do |store|
       stored = AIDEN_BORN.sub("BDAY:1985-04-12\r\n", "")
 
-      contact = store.save_edit("aiden", vcard(stored), birthday: nil)
+      contact = store.save_edit("aiden", vcard(stored), birthday: nil, addresses: [], note: nil)
 
       assert_nil birthday_row(store, "aiden")
       refute_includes contact.vcard.to_s, "BDAY"
@@ -733,7 +738,7 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => card}) do |store|
       group = store.create_group(name: "Booles")
       store.add_member(group, "aiden")
-      store.set_group_lines(group, [HOUSEHOLD_ADDRESS])
+      store.set_group_components(group, [HOUSEHOLD], nil)
 
       key = store.search_keys_by_recency.fetch("aiden")
       assert_equal ["aiden", "ade", "plays chess"], key.texts
@@ -1189,12 +1194,21 @@ class StoreTest < Minitest::Test
   ## Groups
 
   HOUSEHOLD_ADDRESS = "ADR;TYPE=home:;;7 Calculus Close;London;England;NW1 1AB;United Kingdom" #: String
+  # The same address as the group's component: seven components and
+  # the label the line's TYPE carries, what a write stores and the
+  # composed card renders back in the store's own spelling.
+  HOUSEHOLD = ProTacts::Contact::Address.new(
+    po_box: "", extended: "", street: "7 Calculus Close", locality: "London", region: "England",
+    postal_code: "NW1 1AB", country: "United Kingdom", label: "home"
+  ) #: ProTacts::Contact::Address
+  RENDERED_ADDRESS = "ADR;TYPE=HOME:;;7 Calculus Close;London;England;NW1 1AB;United Kingdom" #: String
   HOUSEHOLD_NOTE = "NOTE:Gate code 1854." #: String
+  NOTE_TEXT = "Gate code 1854." #: String
 
-  # What a group lends now, in the order it lends it — the rows a
-  # propagated edit rewrites.
+  # What a group lends now, in the order it lends it — the components
+  # a propagated edit rewrites, as the lines a save renders them in.
   def lent_lines(store, group)
-    database(store)[:group_properties].where(group_id: group).order(:position).map { it[:line] }
+    store.group(group).composed_lines
   end
 
   # A member's served card is the stored one with the group's lines
@@ -1208,18 +1222,19 @@ class StoreTest < Minitest::Test
 
     with_store({"aiden" => born, "znorth" => ZED}) do |store|
       id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE])
-      marker = store.contact("aiden").lent_markers.fetch(0)
+      marker = store.contact("aiden").lent.fetch(0).marker_line
       composed = AIDEN.sub(
         "END:VCARD\r\n",
-        "#{HOUSEHOLD_ADDRESS}\r\nNOTE:Shared · #{id}:\\nGate code 1854.\r\nBDAY:1985-12-10\r\n" \
+        "#{RENDERED_ADDRESS}\r\nNOTE:Shared · #{id}:\\nGate code 1854.\r\nBDAY:1985-12-10\r\n" \
         "#{marker}\r\nEND:VCARD\r\n",
       )
 
       assert_equal composed, store.contact("aiden").vcard.to_s
       assert_equal composed, store.contacts.find { it.id == "aiden" }.vcard.to_s
       listed = store.contacts_by_recency.find { it.contact.id == "aiden" }.contact
-      assert_equal store.contact("aiden").addresses.map(&:street), listed.addresses.map(&:street)
-      assert_equal store.contact("aiden").notes.map(&:value), listed.notes.map(&:value)
+      assert_equal store.contact("aiden").served_addresses.map(&:street), listed.served_addresses.map(&:street)
+      assert_equal store.contact("aiden").lent.map { |row| [row.group.label, row.note] },
+                   listed.lent.map { |row| [row.group.label, row.note] }
     end
   end
 
@@ -1294,7 +1309,7 @@ class StoreTest < Minitest::Test
       first, second = lent.keys.sort
       text = -> gid { lent.fetch(gid).split(":", 2).fetch(1) }
       value = "Shared · #{first}:\n#{text.(first)}\n\nShared · #{second}:\n#{text.(second)}"
-      markers = store.contact("aiden").lent_markers.join("\r\n")
+      markers = store.contact("aiden").lent.map(&:marker_line).join("\r\n")
       composed = AIDEN.sub(
         "END:VCARD\r\n",
         "NOTE:#{ProTacts::VCard.escape(value)}\r\n#{markers}\r\nEND:VCARD\r\n",
@@ -1310,7 +1325,7 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN}) do |store|
       FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
 
-      assert_includes store.contact("aiden").vcard.to_s, HOUSEHOLD_ADDRESS
+      assert_includes store.contact("aiden").vcard.to_s, RENDERED_ADDRESS
       assert_includes indexed_names(store, "aiden"), "FN"
       refute_includes indexed_names(store, "aiden"), "ADR"
 
@@ -1332,11 +1347,11 @@ class StoreTest < Minitest::Test
       FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
 
       put = store.put("aiden", vcard(store.contact("aiden").vcard.to_s))
-      edit = store.save_edit("aiden", vcard(AIDEN), birthday: nil)
+      edit = store.save_edit("aiden", vcard(AIDEN), birthday: nil, addresses: [], note: nil)
       logged = database(store)[:changes].where(card_id: "aiden").order(:sequence).all
 
       assert_equal [put.etag, edit.etag], logged.last(2).map { it[:etag] }
-      assert_includes put.vcard.to_s, HOUSEHOLD_ADDRESS
+      assert_includes put.vcard.to_s, RENDERED_ADDRESS
     end
   end
 
@@ -1357,15 +1372,16 @@ class StoreTest < Minitest::Test
       change = store.changes_of("aiden").first
 
       assert_includes put.vcard.to_s, "NOTE:Own note.\\n\\nShared · Booles:\\nGate code 1854.\r\n"
-      assert_equal stored, put.stored.to_s
-      assert_equal [HOUSEHOLD_NOTE], store.group(id).lines
+      assert_equal AIDEN, put.stored.to_s
+      assert_equal "Own note.", put.note
+      assert_equal [HOUSEHOLD_NOTE], store.group(id).composed_lines
       assert_equal served.etag, change.etag
       assert_empty change.diff.added
       assert_empty change.diff.removed
     end
   end
 
-  # Every inherited line carries the group lending it, whole, on the
+  # Every served address carries the group lending it, whole, on the
   # single read and on the listing read that composes a whole
   # collection — a screen tags a row as the household's from either.
   def test_an_inherited_line_carries_its_group
@@ -1374,7 +1390,7 @@ class StoreTest < Minitest::Test
 
       listed = store.contacts.find { it.id == "aiden" }
       [store.contact("aiden"), listed].each do |contact|
-        assert_equal store.group(id), contact.addresses.fetch(0).lent_by
+        assert_equal store.group(id), contact.served_addresses.fetch(0).lent_by
       end
     end
   end
@@ -1455,28 +1471,22 @@ class StoreTest < Minitest::Test
     end
   end
 
-  # The schema is the gate on what a group may hold
-  # (Store#set_group_lines), so what it admits is worth pinning: an
-  # address or a note, bare or parameterized, in whatever case the
-  # author spelled the name. Everything else is refused — a phone or an
-  # email reaches a person rather than a household, and a grouped ADR is
-  # half of a labeled property whose other half no group may hold.
-  def test_a_group_holds_only_addresses_and_notes
+  # The schema is the gate on the id's shape (below); what a group may
+  # hold is the model's, since components replaced the group's lines:
+  # an address or a note is all Store#set_group_components writes, and
+  # no gate remains to pin.
+
+  def test_a_joining_member_serves_the_group_and_is_logged
     with_store({"aiden" => AIDEN}) do |store|
-      properties = database(store)[:group_properties]
-      group_id = store.create_group(name: "Household")
+      id = FixtureData.seed_group(store, members: [], lines: [HOUSEHOLD_ADDRESS])
 
-      admitted = [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE, "ADR:;;1 Long Road;;;;", "note:lowercase is the same name"]
-      admitted.each.with_index do |line, position|
-        properties.insert(group_id:, position:, line:)
-      end
-      assert_equal admitted, properties.order(:position).map { it.fetch(:line) }
+      store.add_member(id, "aiden")
+      store.add_member(id, "aiden")
 
-      ["TEL;TYPE=home:+44 20 5555 0100", "EMAIL:boole@example.com", "item1.ADR:;;1 Long Road;;;;"].each do |line|
-        assert_raises(Sequel::ConstraintViolation) do
-          properties.insert(group_id:, position: admitted.size, line:)
-        end
-      end
+      assert_includes store.contact("aiden").vcard.to_s, RENDERED_ADDRESS
+      assert_equal %w[group put], store.changes_of("aiden").map(&:action)
+      assert_equal [RENDERED_ADDRESS, store.contact("aiden").lent.fetch(0).marker_line],
+                   store.changes_of("aiden").first.diff.added
     end
   end
 
@@ -1566,7 +1576,8 @@ class StoreTest < Minitest::Test
 
       group = store.group(id)
       assert_equal "Household", group.label
-      assert_equal [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE], group.lines
+      assert_equal [HOUSEHOLD], group.addresses
+      assert_equal NOTE_TEXT, group.note
       assert_equal %w[aiden znorth], group.members
       assert_nil store.group("zzzz")
     end
@@ -1600,79 +1611,45 @@ class StoreTest < Minitest::Test
   # What a group lends is what every member serves, so setting it logs
   # a `group` entry on each (docs/plans/2026-09-09-group-edits-propagate.md,
   # "The fan-out").
-  def test_setting_a_groups_lines_reaches_every_member
+  def test_setting_a_groups_components_reaches_every_member
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       id = FixtureData.seed_group(store, members: %w[aiden znorth], lines: [HOUSEHOLD_ADDRESS])
 
-      store.set_group_lines(id, [EDITED_ADDRESS, HOUSEHOLD_NOTE])
+      edited = HOUSEHOLD.with(street: "8 Calculus Close")
+      store.set_group_components(id, [edited], NOTE_TEXT)
 
       %w[aiden znorth].each do |member|
-        assert_includes store.contact(member).vcard.to_s, EDITED_ADDRESS
+        assert_includes store.contact(member).vcard.to_s, RENDERED_EDITED_ADDRESS
         change = store.changes_of(member).first
         assert_equal "group", change.action
         assert_equal store.contact(member).etag, change.etag
-        assert_equal [EDITED_ADDRESS, "NOTE:Shared · #{id}:\\nGate code 1854.",
-                      store.contact(member).lent_markers.fetch(0)], change.diff.added
+        assert_equal [RENDERED_EDITED_ADDRESS, "NOTE:Shared · #{id}:\\nGate code 1854.",
+                      store.contact(member).lent.fetch(0).marker_line], change.diff.added
       end
     end
   end
 
-  # The one-note invariant's raise: lines this server built carrying
-  # two NOTEs are a bug, and the raise reaches Sentry with the request
-  # (docs/plans/2026-09-25-one-note-per-contact.md, "The invariant").
-  def test_a_group_may_not_hold_two_notes
-    with_store({"aiden" => AIDEN}) do |store|
-      id = FixtureData.seed_group(store, members: ["aiden"])
-
-      error = assert_raises(RuntimeError) {
-        store.set_group_lines(id, [HOUSEHOLD_NOTE, "NOTE:Second."])
-      }
-      assert_equal "a group was given 2 NOTE lines", error.message
-    end
-  end
-
-  # The same raise over an editor's save — foreign input joins on its
-  # way in (EditedContact, Import::Merge), so two NOTEs here can only
-  # be a path this server built.
-  def test_an_editors_save_may_not_store_two_notes
-    with_store({"aiden" => AIDEN}) do |store|
-      two = AIDEN.sub("END:VCARD\r\n", "NOTE:First.\r\nNOTE:Second.\r\nEND:VCARD\r\n")
-
-      error = assert_raises(RuntimeError) { store.save_edit("aiden", vcard(two), birthday: nil) }
-      assert_equal "a stored card was built with 2 NOTE lines", error.message
-    end
-  end
-
-  def test_a_joining_member_serves_the_group_and_is_logged
-    with_store({"aiden" => AIDEN}) do |store|
-      id = FixtureData.seed_group(store, members: [], lines: [HOUSEHOLD_ADDRESS])
-
-      store.add_member(id, "aiden")
-      store.add_member(id, "aiden")
-
-      assert_includes store.contact("aiden").vcard.to_s, HOUSEHOLD_ADDRESS
-      assert_equal %w[group put], store.changes_of("aiden").map(&:action)
-      assert_equal [HOUSEHOLD_ADDRESS, store.contact("aiden").lent_markers.fetch(0)],
-                   store.changes_of("aiden").first.diff.added
-    end
-  end
+  # The one-note invariant is the schema's now — one notes row per
+  # entity, its primary key — where set_group_lines' raise and
+  # assert_one_note stood the guard; nothing remains to pin that a
+  # hand-written pair of rows would not catch.
 
   def test_a_leaving_member_stops_serving_the_group_and_is_logged
     with_store({"aiden" => AIDEN}) do |store|
       id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
-      marker = store.contact("aiden").lent_markers.fetch(0)
+      marker = store.contact("aiden").lent.fetch(0).marker_line
 
       store.remove_member(id, "aiden")
 
       assert_equal AIDEN, store.contact("aiden").vcard.to_s
-      assert_equal [HOUSEHOLD_ADDRESS, marker], store.changes_of("aiden").first.diff.removed
+      assert_equal [RENDERED_ADDRESS, marker], store.changes_of("aiden").first.diff.removed
     end
   end
 
   def test_a_deleted_group_takes_its_membership_and_lent_lines_away
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       id = FixtureData.seed_group(store, members: %w[aiden znorth], lines: [HOUSEHOLD_ADDRESS])
-      marker = store.contact("aiden").lent_markers.fetch(0)
+      marker = store.contact("aiden").lent.fetch(0).marker_line
 
       assert_equal [id], database(store)[:entities].where(id:).select_map(:id)
 
@@ -1685,7 +1662,7 @@ class StoreTest < Minitest::Test
         change = store.changes_of(member).first
         assert_equal "group", change.action
         assert_equal store.contact(member).etag, change.etag
-        assert_equal [HOUSEHOLD_ADDRESS, marker], change.diff.removed
+        assert_equal [RENDERED_ADDRESS, marker], change.diff.removed
       end
     end
   end
@@ -1791,8 +1768,8 @@ class StoreTest < Minitest::Test
   end
 
   # Nothing a client downloads moved, so nothing is logged: a group
-  # that lends nothing composes nothing into a new member, and a name
-  # is on no card.
+  # that lends nothing composes nothing into a new member, its name
+  # included.
   def test_writes_that_move_no_served_card_log_nothing
     with_store({"aiden" => AIDEN}) do |store|
       id = FixtureData.seed_group(store, members: [], lines: [])
@@ -1806,6 +1783,26 @@ class StoreTest < Minitest::Test
     end
   end
 
+  # A lending group's label heads its note section and names its
+  # version marker on every member's card, so a rename moves each one.
+  def test_renaming_a_lending_group_logs_every_member
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE])
+      marker = store.contact("aiden").lent.fetch(0).marker_line
+      sequence = store.latest_sequence
+
+      store.rename_group(id, name: "Booles")
+
+      assert_equal sequence + 1, store.latest_sequence
+      change = store.changes_of("aiden").first
+      assert_equal "group", change.action
+      assert_equal store.contact("aiden").etag, change.etag
+      assert_equal ["NOTE:Shared · #{id}:\\nGate code 1854.", marker], change.diff.removed
+      assert_equal ["NOTE:Shared · Booles:\\nGate code 1854.", store.contact("aiden").lent.fetch(0).marker_line],
+                   change.diff.added
+    end
+  end
+
   ## The group change log
 
   # Every primitive, in the order a hand would write them, ending in
@@ -1815,7 +1812,7 @@ class StoreTest < Minitest::Test
   def test_every_group_write_is_logged
     with_store({"aiden" => AIDEN}) do |store|
       id = store.create_group(name: "Booles")
-      store.set_group_lines(id, [HOUSEHOLD_ADDRESS])
+      store.set_group_components(id, [HOUSEHOLD], nil)
       store.add_member(id, "aiden")
       store.rename_group(id, name: "The Booles")
       store.remove_member(id, "aiden")
@@ -1824,13 +1821,13 @@ class StoreTest < Minitest::Test
       entries = store.group_changes_of(id)
       assert_equal %w[delete leave rename join lines create], entries.map(&:action)
       assert_equal({"name" => "Booles"}, entries.fetch(5).detail)
-      assert_equal [HOUSEHOLD_ADDRESS], entries.fetch(4).detail.fetch("added")
+      assert_equal [RENDERED_ADDRESS], entries.fetch(4).detail.fetch("added")
       assert_equal [], entries.fetch(4).detail.fetch("removed")
       assert_equal "aiden", entries.fetch(3).detail.fetch("card")
       assert_equal({"was" => "Booles", "name" => "The Booles"}, entries.fetch(2).detail)
       assert_equal "aiden", entries.fetch(1).detail.fetch("card")
       assert_equal(
-        {"name" => "The Booles", "lines" => [HOUSEHOLD_ADDRESS], "members" => []},
+        {"name" => "The Booles", "lines" => [RENDERED_ADDRESS], "members" => []},
         entries.fetch(0).detail,
       )
     end
@@ -1850,15 +1847,15 @@ class StoreTest < Minitest::Test
   def test_writes_that_move_nothing_of_the_group_log_nothing
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       id = store.create_group(name: "Booles")
-      store.set_group_lines(id, [HOUSEHOLD_ADDRESS])
+      store.set_group_components(id, [HOUSEHOLD], nil)
       store.add_member(id, "aiden")
       logged = store.group_changes_of(id).length
 
       store.rename_group(id, name: "Booles")
-      store.set_group_lines(id, [HOUSEHOLD_ADDRESS])
+      store.set_group_components(id, [HOUSEHOLD], nil)
       store.add_member(id, "aiden")
       store.remove_member(id, "znorth")
-      store.edit_group(id, name: "Booles", lines: [HOUSEHOLD_ADDRESS])
+      store.edit_group(id, name: "Booles", addresses: [HOUSEHOLD], note: nil)
       store.edit_members(id, join: [], leave: ["znorth"])
 
       assert_equal logged, store.group_changes_of(id).length
@@ -1868,11 +1865,15 @@ class StoreTest < Minitest::Test
   # A pure reorder moved every member's composed card — the fan-out
   # logs them — so it is a real entry, though the multiset difference
   # sees no line move at all.
-  def test_a_reorder_of_a_groups_lines_is_an_entry_with_an_empty_diff
+  # A pure reorder of the addresses is an entry with an empty diff —
+  # the multiset difference cannot see it, but the lending order moved
+  # every member's composed card, so it is a real write.
+  def test_a_reorder_of_a_groups_addresses_is_an_entry_with_an_empty_diff
     with_store({"aiden" => AIDEN}) do |store|
-      id = FixtureData.seed_group(store, lines: [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE])
+      other = HOUSEHOLD.with(street: "9 Calculus Close", label: "work")
+      id = FixtureData.seed_group(store, lines: [HOUSEHOLD_ADDRESS, "ADR;TYPE=work:;;9 Calculus Close;London;England;NW1 1AB;United Kingdom"])
 
-      store.set_group_lines(id, [HOUSEHOLD_NOTE, HOUSEHOLD_ADDRESS])
+      store.set_group_components(id, [other, HOUSEHOLD], nil)
 
       entry = store.group_changes_of(id).first
       assert_equal "lines", entry.action
@@ -1888,7 +1889,7 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       id = FixtureData.seed_group(store, name: "Booles", members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
 
-      store.edit_group(id, name: "The Booles", lines: [HOUSEHOLD_NOTE])
+      store.edit_group(id, name: "The Booles", addresses: [], note: NOTE_TEXT)
       store.edit_members(id, join: ["znorth"], leave: ["aiden"])
 
       assert_equal %w[join leave lines rename create], store.group_changes_of(id).map(&:action)
@@ -1902,6 +1903,36 @@ class StoreTest < Minitest::Test
       store.rename_group(id, name: " ")
 
       assert_equal({"was" => "Booles", "name" => nil}, store.group_changes_of(id).first.detail)
+    end
+  end
+
+  # A member's PUT that rewrites what its group lends is a write to the
+  # group like the admin's, logged as #set_group_components logs one:
+  # its address and its note in one entry, the PUT being one write.
+  def test_a_members_edit_of_what_its_group_lends_is_logged
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE])
+      served = store.contact("aiden").vcard.to_s
+
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS).sub("1854", "1912")))
+
+      entries = store.group_changes_of(id)
+      assert_equal %w[lines create], entries.map(&:action)
+      assert_equal({"added" => [RENDERED_EDITED_ADDRESS, "NOTE:Gate code 1912."],
+                    "removed" => [RENDERED_ADDRESS, HOUSEHOLD_NOTE]}, entries.first.detail)
+    end
+  end
+
+  # A PUT of what the member downloaded edits nothing, and a markerless
+  # one is refused the group's rows: neither moves a line to log.
+  def test_a_members_put_that_moves_no_lent_line_logs_nothing_of_the_group
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE])
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s))
+      store.put("aiden", vcard(AIDEN))
+
+      assert_equal %w[create], store.group_changes_of(id).map(&:action)
     end
   end
 
@@ -2010,6 +2041,35 @@ class StoreTest < Minitest::Test
     end
   end
 
+  # Everyone's book holds every card and lends nothing, so reading one
+  # contact reads nothing of it — not its row, and not its members.
+  def test_reading_a_contact_does_not_load_a_group_that_lends_nothing
+    with_store({"aiden" => AIDEN}) do |store|
+      everyone = FixtureData.seed_group(store, name: ProTacts::Group::EVERYONE, members: ["aiden"])
+      log = QueryLog.new
+      FixtureData.database(store).loggers << log
+
+      store.contact("aiden")
+
+      refute(log.queries.any? { it.include?(everyone) }, log.queries.join("\n"))
+    end
+  end
+
+  # Everything Sequel logs, which is how the reads themselves are
+  # inspected.
+  class QueryLog
+    attr_reader :queries
+
+    def initialize
+      @queries = []
+    end
+
+    def info(message)
+      @queries << message
+    end
+    alias_method :error, :info
+  end
+
   # A `sync:` group can lend lines like any other, and the logged etag
   # is the card as the book serves it.
   def test_a_client_create_is_logged_as_its_book_serves_it
@@ -2067,7 +2127,7 @@ class StoreTest < Minitest::Test
       assert_raises(ProTacts::Store::SyncGroupRename) { store.rename_group(everyone, name: " ") }
       assert_raises(ProTacts::Store::SyncGroupRename) { store.rename_group(alpha, name: "sync:Zoë Chen") }
       assert_raises(ProTacts::Store::SyncGroupRename) do
-        store.edit_group(everyone, name: "Everyone", lines: [])
+        store.edit_group(everyone, name: "Everyone", addresses: [], note: nil)
       end
 
       assert_equal ProTacts::Group::EVERYONE, store.group(everyone).name
@@ -2081,10 +2141,10 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN}) do |store|
       everyone = FixtureData.seed_group(store, name: ProTacts::Group::EVERYONE, members: %w[aiden])
 
-      store.edit_group(everyone, name: ProTacts::Group::EVERYONE, lines: [HOUSEHOLD_NOTE])
+      store.edit_group(everyone, name: ProTacts::Group::EVERYONE, addresses: [], note: NOTE_TEXT)
 
       assert_equal ProTacts::Group::EVERYONE, store.group(everyone).name
-      assert_equal [HOUSEHOLD_NOTE], store.group(everyone).lines
+      assert_equal [HOUSEHOLD_NOTE], store.group(everyone).composed_lines
     end
   end
 
@@ -2117,6 +2177,7 @@ class StoreTest < Minitest::Test
   # The group's address as a client sends it back changed — one digit,
   # so nothing but the value moved.
   EDITED_ADDRESS = HOUSEHOLD_ADDRESS.sub("7 Calculus", "8 Calculus") #: String
+  RENDERED_EDITED_ADDRESS = EDITED_ADDRESS.sub("ADR;TYPE=home:", "ADR;TYPE=HOME:") #: String
   # The group's lines as macOS returns them on a card whose address and
   # note nobody edited: the parameter name lowercased, its value
   # uppercased, `pref` filled in, an unmodeled parameter dropped, and
@@ -2162,40 +2223,103 @@ class StoreTest < Minitest::Test
     end
   end
 
-  # A member's own line of the name its group lends keeps its place in
-  # the card: the subtraction takes the lent copy and moves nothing
-  # else, which is what lets the round trip hold for a member that
-  # carries an address of its own.
-  def test_a_members_own_line_survives_the_subtraction_in_place
-    own = AIDEN.sub("FN:Aiden\r\n", "#{OWN_ADDRESS}\r\nFN:Aiden\r\n")
+  # A member's own address of the name its group lends keeps its
+  # place: the subtraction takes the lent copy and moves nothing else,
+  # which is what lets the round trip hold for a member that carries
+  # an address of its own beside the group's.
+  def test_a_members_own_address_survives_the_subtraction_in_place
+    own = ProTacts::Contact::Address.new(
+      po_box: "", extended: "", street: "1 Long Road", locality: "", region: "", postal_code: "", country: ""
+    )
 
-    with_store({"aiden" => own}) do |store|
+    with_store({"aiden" => AIDEN}) do |store|
+      store.put("aiden", vcard(AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\nEND:VCARD\r\n")))
       FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
       store.put("aiden", vcard(served))
 
-      assert_equal own, card_row(store, "aiden").fetch(:vcard)
+      assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
+      assert_equal [own], store.contact("aiden").addresses
       assert_equal served, store.contact("aiden").vcard.to_s
     end
   end
 
-  # An edit to a shared value is an edit to the group's line: the row
-  # takes the new bytes, the member stores none of them, and the served
-  # card carries one copy rather than the member's beside the group's
-  # (docs/plans/2026-09-09-group-edits-propagate.md).
+  # A group's labels as the editor takes them — `other` is a word it
+  # offers (Address.label_words) — come back from a member's untouched
+  # PUT as the addresses they were lent as, however often the client
+  # syncs: nothing lands on the member, the group keeps its words, and
+  # the etag holds (Address.canonical_label).
+  def test_lent_labels_survive_repeated_untouched_puts
+    lent = [["1 Main St", "other"], ["2 Side St", "Home"]].map { |street, label|
+      ProTacts::Contact::Address.new(
+        po_box: "", extended: "", street:, locality: "", region: "", postal_code: "", country: "", label:
+      )
+    }
+
+    with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
+      group = store.create_group(name: "House", members: %w[aiden znorth])
+      store.set_group_components(group, lent, nil)
+      etag = store.contact("aiden").etag
+
+      3.times do
+        after = store.put("aiden", vcard(store.contact("aiden").vcard.to_s), client: true)
+
+        assert_empty after.addresses
+        assert_equal etag, after.etag
+      end
+      assert_equal %w[Other home], store.group(group).addresses.map(&:label)
+      assert_empty sentry_messages
+    end
+  end
+
+  # The same through the rows: whatever addresses a member and its
+  # group hold, the group's come back from the store as they went in,
+  # and the served card put back untouched leaves both and the etag
+  # where they were (EditedContactTest holds the decomposition alone).
+  def test_an_untouched_put_of_any_served_card_changes_nothing
+    with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
+      group = store.create_group(name: "House", members: %w[aiden znorth])
+      Hegel.test(test_cases: 200) do |tc|
+        own = tc.draw(arrays(addresses, max_size: 2))
+        lent = tc.draw(arrays(addresses, max_size: 3))
+        # Nothing lent while the member's own go in, or an own address
+        # equal to a lent one would be read as the group's.
+        store.set_group_components(group, [], nil)
+        store.put("aiden", ProTacts::Admin::CardForm.composed_card(vcard(AIDEN), own, nil))
+        store.set_group_components(group, lent, nil)
+        served = store.contact("aiden")
+        # The setup's put replaces the last case's addresses with new
+        # ones, which reports the ids it drops; only the untouched put
+        # is under test.
+        clear_sentry_events
+
+        after = store.put("aiden", served.vcard, client: true)
+
+        assert_equal lent, store.group(group).addresses
+        assert_equal own, after.addresses
+        assert_equal served.etag, after.etag
+        assert_empty sentry_messages
+      end
+    end
+  end
+
+  # An edit to a shared value is an edit to the group's component: the
+  # row takes the new address, the member holds none of it, and the
+  # served card carries one copy rather than the member's beside the
+  # group's (docs/plans/2026-09-09-group-edits-propagate.md).
   def test_an_edited_lent_line_becomes_the_groups_line
     with_store({"aiden" => AIDEN}) do |store|
       group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, EDITED_ADDRESS)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS)))
 
-      assert_equal [EDITED_ADDRESS], lent_lines(store, group)
+      assert_equal [RENDERED_EDITED_ADDRESS], lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
       composed = store.contact("aiden").vcard.to_s
-      assert_includes composed, EDITED_ADDRESS
-      refute_includes composed, HOUSEHOLD_ADDRESS
+      assert_includes composed, RENDERED_EDITED_ADDRESS
+      refute_includes composed, RENDERED_ADDRESS
       assert_empty sentry_messages
     end
   end
@@ -2210,7 +2334,7 @@ class StoreTest < Minitest::Test
       FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, RESERIALIZED_ADDRESS)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, RESERIALIZED_ADDRESS)))
 
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
       assert_equal served, store.contact("aiden").vcard.to_s
@@ -2233,23 +2357,23 @@ class StoreTest < Minitest::Test
     end
   end
 
-  # Relabelling a shared address is an edit to the shared line, and the
-  # label travels with the value: the group takes the line as the
-  # client spelled it, because re-rendering under the group's old
-  # header would propagate the address and drop the relabel (the plan's
-  # "What a propagated edit stores").
+  # Relabelling a shared address is an edit to the shared component,
+  # and the label travels with the value: the group's address carries
+  # the label the client sent, whatever spelling it arrived under
+  # (the plan's "Matching what comes back").
   def test_a_relabeled_lent_line_relabels_the_groups_line
     relabeled = HOUSEHOLD_ADDRESS.sub("ADR;TYPE=home:", "ADR;type=WORK;type=pref:")
+    rendered = "ADR;TYPE=WORK:;;7 Calculus Close;London;England;NW1 1AB;United Kingdom"
 
     with_store({"aiden" => AIDEN}) do |store|
       group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, relabeled)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, relabeled)))
 
-      assert_equal [relabeled], lent_lines(store, group)
+      assert_equal [rendered], lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
-      assert_includes store.contact("aiden").vcard.to_s, relabeled
+      assert_includes store.contact("aiden").vcard.to_s, rendered
       assert_empty sentry_messages
     end
   end
@@ -2282,26 +2406,31 @@ class StoreTest < Minitest::Test
 
       store.put("aiden", vcard(served.sub(UNTYPED_ADDRESS, labeled)))
 
-      assert_equal [labeled], lent_lines(store, group)
+      assert_equal [RENDERED_ADDRESS], lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
-      assert_includes store.contact("aiden").vcard.to_s, labeled
+      assert_includes store.contact("aiden").vcard.to_s, RENDERED_ADDRESS
       assert_empty sentry_messages
     end
   end
 
-  # The label goes with the line it was made from: left behind, it
-  # would be a label in the member's card naming nothing.
+  # The label goes with the address it was made from: left behind, it
+  # would be a label in the member's card naming nothing. A type no
+  # field models reads back as the same word whether the client sends
+  # it as a TYPE or as an X-ABLabel — the one label either spelling
+  # reads (docs/plans/2026-10-25-contacts-on-entities.md, "Matching
+  # what comes back").
   def test_a_lent_type_the_client_made_a_label_of_comes_back_unedited
     domestic = HOUSEHOLD_ADDRESS.sub("ADR;TYPE=home:", "ADR;TYPE=dom:")
     labeled = domestic.sub("ADR;TYPE=dom:", "item1.ADR:") + "\r\nitem1.X-ABLabel:dom"
+    rendered = ["item1.ADR:;;7 Calculus Close;London;England;NW1 1AB;United Kingdom", "item1.X-ABLabel:dom"]
 
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       group = FixtureData.seed_group(store, members: %w[aiden znorth], lines: [domestic])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(domestic, labeled)))
+      store.put("aiden", vcard(served.sub(rendered.join("\r\n"), labeled)))
 
-      assert_equal [domestic], lent_lines(store, group)
+      assert_equal rendered, lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
       assert_equal ["put"], store.changes_of("znorth").map(&:action)
       assert_empty sentry_messages
@@ -2318,11 +2447,11 @@ class StoreTest < Minitest::Test
       group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, edited)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, edited)))
 
-      assert_equal [edited], lent_lines(store, group)
+      assert_equal [RENDERED_EDITED_ADDRESS], lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
-      assert_includes store.contact("aiden").vcard.to_s, edited
+      assert_includes store.contact("aiden").vcard.to_s, RENDERED_EDITED_ADDRESS
       assert_empty sentry_messages
     end
   end
@@ -2338,7 +2467,7 @@ class StoreTest < Minitest::Test
       group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub("#{HOUSEHOLD_ADDRESS}\r\n", "")))
+      store.put("aiden", vcard(served.sub("#{RENDERED_ADDRESS}\r\n", "")))
 
       assert_empty lent_lines(store, group)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
@@ -2358,16 +2487,16 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       FixtureData.seed_group(store, members: %w[aiden znorth], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
-      marker = store.contact("aiden").lent_markers.fetch(0)
+      marker = store.contact("aiden").lent.fetch(0).marker_line
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, EDITED_ADDRESS)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS)))
 
-      assert_includes store.contact("znorth").vcard.to_s, EDITED_ADDRESS
+      assert_includes store.contact("znorth").vcard.to_s, RENDERED_EDITED_ADDRESS
       fanned = store.changes_of("znorth").first
       assert_equal "group", fanned.action
       assert_equal store.contact("znorth").etag, fanned.etag
-      assert_equal [EDITED_ADDRESS, store.contact("znorth").lent_markers.fetch(0)], fanned.diff.added
-      assert_equal [HOUSEHOLD_ADDRESS, marker], fanned.diff.removed
+      assert_equal [RENDERED_EDITED_ADDRESS, store.contact("znorth").lent.fetch(0).marker_line], fanned.diff.added
+      assert_equal [RENDERED_ADDRESS, marker], fanned.diff.removed
       assert_equal "put", store.changes_of("aiden").first.action
     end
   end
@@ -2378,14 +2507,14 @@ class StoreTest < Minitest::Test
     with_store({"aiden" => AIDEN, "znorth" => ZED}) do |store|
       FixtureData.seed_group(store, members: %w[aiden znorth], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
-      marker = store.contact("aiden").lent_markers.fetch(0)
+      marker = store.contact("aiden").lent.fetch(0).marker_line
 
-      store.put("aiden", vcard(served.sub("#{HOUSEHOLD_ADDRESS}\r\n", "")))
+      store.put("aiden", vcard(served.sub("#{RENDERED_ADDRESS}\r\n", "")))
 
       assert_equal ZED, store.contact("znorth").vcard.to_s
       fanned = store.changes_of("znorth").first
       assert_equal "group", fanned.action
-      assert_equal [HOUSEHOLD_ADDRESS, marker], fanned.diff.removed
+      assert_equal [RENDERED_ADDRESS, marker], fanned.diff.removed
       assert_empty fanned.diff.added
     end
   end
@@ -2403,8 +2532,8 @@ class StoreTest < Minitest::Test
 
       store.put("aiden", vcard(AIDEN))
 
-      assert_includes store.contact("aiden").vcard.to_s, HOUSEHOLD_ADDRESS
-      assert_includes store.contact("znorth").vcard.to_s, HOUSEHOLD_ADDRESS
+      assert_includes store.contact("aiden").vcard.to_s, RENDERED_ADDRESS
+      assert_includes store.contact("znorth").vcard.to_s, RENDERED_ADDRESS
       assert_equal %w[put], store.changes_of("znorth").map(&:action)
       assert_equal %w[put put], store.changes_of("aiden").map(&:action)
     end
@@ -2439,10 +2568,10 @@ class StoreTest < Minitest::Test
 
       ProTacts::Store.connect(path) do |store|
         served = store.contact("aiden").vcard.to_s
-        submitted = vcard(served.sub(HOUSEHOLD_ADDRESS, EDITED_ADDRESS))
+        submitted = vcard(served.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS))
 
         assert_raises(RuntimeError) { FailingLog.new(database(store)).put("aiden", submitted) }
-        assert_equal [HOUSEHOLD_ADDRESS], lent_lines(store, group)
+        assert_equal [RENDERED_ADDRESS], lent_lines(store, group)
         assert_equal served, store.contact("aiden").vcard.to_s
       end
     end
@@ -2450,26 +2579,24 @@ class StoreTest < Minitest::Test
 
   ## What propagation refuses
 
-  # An edit into a shape no group may hold stays on the member: an
-  # address type Contacts cannot model comes back as a property group
-  # with its label beside it, which reads as an edit and which
-  # group_properties refuses. Propagating it would be an exception on
-  # an ordinary sync, so the member keeps the line — serving it twice,
-  # which is what the report is for
-  # (docs/plans/2026-09-09-group-edits-propagate.md, "The line a group
-  # cannot hold").
-  def test_an_edit_the_group_cannot_hold_stays_on_the_member
-    labeled = HOUSEHOLD_ADDRESS.sub("ADR;TYPE=home:", "item1.ADR:") + "\r\nitem1.X-ABLabel:dom"
+  # The refusal the line shape forced is gone: an edit arriving under
+  # an `item` group with its label beside it — the spelling Contacts
+  # gives a type it cannot model — is an edit like any other, and the
+  # label column carries it to the group
+  # (docs/plans/2026-10-25-contacts-on-entities.md, "A group's address
+  # carries a label like a card's").
+  def test_an_edit_under_a_label_reaches_the_group
+    labeled = ["item1.ADR:;;8 Calculus Close;London;England;NW1 1AB;United Kingdom", "item1.X-ABLabel:dom"]
 
     with_store({"aiden" => AIDEN}) do |store|
       group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, labeled)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, labeled.join("\r\n"))))
 
-      assert_equal [HOUSEHOLD_ADDRESS], lent_lines(store, group)
-      assert_includes card_row(store, "aiden").fetch(:vcard), labeled
-      assert_equal 1, sentry_messages.length
+      assert_equal labeled, lent_lines(store, group)
+      assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
+      assert_empty sentry_messages
     end
   end
 
@@ -2485,48 +2612,50 @@ class StoreTest < Minitest::Test
       other = FixtureData.seed_group(store, members: ["aiden"], lines: [OWN_ADDRESS])
       served = store.contact("aiden").vcard.to_s
 
-      store.put("aiden", vcard(served.sub(HOUSEHOLD_ADDRESS, EDITED_ADDRESS)))
+      store.put("aiden", vcard(served.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS)))
 
-      assert_equal [EDITED_ADDRESS], lent_lines(store, household)
+      assert_equal [RENDERED_EDITED_ADDRESS], lent_lines(store, household)
       assert_equal [OWN_ADDRESS], lent_lines(store, other)
       assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
       assert_empty sentry_messages
     end
   end
 
-  # Two lines of the lent name, neither of them its bytes: the edit
-  # cannot be told from the addition, so the card is stored as it
-  # arrived, less the marker no stored card carries, and the ambiguity
-  # is reported rather than guessed at.
+  # Two addresses of the lent name, neither of them what it says: the
+  # edit cannot be told from the addition, so both stay the member's
+  # own — an edit is never lost — and the ambiguity is reported rather
+  # than guessed at.
   def test_two_candidates_for_one_lent_line_are_stored_and_reported
     with_store({"aiden" => AIDEN}) do |store|
-      FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
+      group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
-      marker = store.contact("aiden").lent_markers.fetch(0)
-      submitted = served.sub(HOUSEHOLD_ADDRESS, "#{EDITED_ADDRESS}\r\n#{OWN_ADDRESS}")
+      submitted = served.sub(RENDERED_ADDRESS, "#{RENDERED_EDITED_ADDRESS}\r\n#{OWN_ADDRESS}")
 
       store.put("aiden", vcard(submitted))
 
-      assert_equal submitted.sub("#{marker}\r\n", ""), card_row(store, "aiden").fetch(:vcard)
+      assert_equal [RENDERED_ADDRESS], lent_lines(store, group)
+      assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
+      assert_equal 2, store.contact("aiden").addresses.length
       assert_equal 1, sentry_messages.length
     end
   end
 
-  # A member whose own card spells a line exactly as its group does
-  # keeps one copy of it: the stored lines are struck against the
-  # submission before anything is attributed to a group, so what is
-  # left over is the lent copy and only that one goes.
+  # A member whose entity holds the address its group lends keeps one
+  # copy of it: the untouched lent copy is struck before anything is
+  # attributed, so the member's own component is what is left over and
+  # only the group's copy goes back to it.
   def test_a_line_the_member_and_its_group_both_spell_keeps_one_copy
-    own = AIDEN.sub("END:VCARD\r\n", "#{HOUSEHOLD_ADDRESS}\r\nEND:VCARD\r\n")
-
-    with_store({"aiden" => own}) do |store|
-      FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
+    with_store({"aiden" => AIDEN}) do |store|
+      store.put("aiden", vcard(AIDEN.sub("END:VCARD\r\n", "#{HOUSEHOLD_ADDRESS}\r\nEND:VCARD\r\n")))
+      group = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
       served = store.contact("aiden").vcard.to_s
-      assert_equal 2, served.scan(HOUSEHOLD_ADDRESS).length
+      assert_equal 2, served.scan(RENDERED_ADDRESS).length
 
       store.put("aiden", vcard(served))
 
-      assert_equal own, card_row(store, "aiden").fetch(:vcard)
+      assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
+      assert_equal [HOUSEHOLD], store.contact("aiden").addresses
+      assert_equal [RENDERED_ADDRESS], lent_lines(store, group)
       assert_equal served, store.contact("aiden").vcard.to_s
     end
   end
@@ -2551,7 +2680,7 @@ class StoreTest < Minitest::Test
         assert_empty store.changes
 
         store.put("aiden", vcard(AIDEN))
-        store.save_edit("aiden", vcard(AIDEN.sub("FN:Aiden", "FN:Aiden Smith")), birthday: nil)
+        store.save_edit("aiden", vcard(AIDEN.sub("FN:Aiden", "FN:Aiden Smith")), birthday: nil, addresses: [], note: nil)
         change = store.changes.last
         assert_equal %w[aiden edit], [change.card_id, change.action]
         assert_equal 2, change.sequence
@@ -2559,13 +2688,37 @@ class StoreTest < Minitest::Test
     end
   end
 
+  # The sort keys 015 writes are the ones a rebuild writes. A blank
+  # family name reads as none, so the id stands in for it just as it
+  # does for a card with no name at all.
+  def test_the_sort_key_migration_agrees_with_a_rebuild
+    Dir.mktmpdir do |dir|
+      path = Pathname.new(dir) / "contacts.db"
+      Sequel.connect("sqlite://#{path}") do |db|
+        Sequel::Migrator.run(db, ProTacts::Store::MIGRATIONS.to_s, target: 14)
+        db[:cards].insert(id: "jane", vcard: "BEGIN:VCARD\r\nVERSION:3.0\r\nN:;Jane;;;\r\nUID:jane\r\nEND:VCARD\r\n")
+        db[:cards].insert(id: "nameless", vcard: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:nameless\r\nEND:VCARD\r\n")
+      end
+
+      ProTacts::Store.connect(path) do |store|
+        sort_keys = -> { FixtureData.database(store)[:sort_keys].order(:card_id).select_map([:card_id, :sort_key]) }
+        migrated = sort_keys.()
+        store.rebuild_index
+
+        assert_equal [["jane", "jane"], ["nameless", "nameless"]], migrated
+        assert_equal migrated, sort_keys.()
+      end
+    end
+  end
+
   # The group rebuild carries all three tables, and the hazard it is
   # written around is this one: dropping the old groups table with
   # foreign keys on runs an implicit DELETE FROM, and the members and
-  # the properties would cascade away behind it. So the members and
-  # the properties are asserted across the upgrade, and both cascades
-  # asserted still to fire on the far side — a rebuild that forgot to
-  # redeclare them would pass the first half of this alone.
+  # the lent lines would cascade away behind it. So the members and
+  # the lent lines — components, since 018 — are asserted across the
+  # upgrade, and both cascades asserted still to fire on the far side
+  # — a rebuild that forgot to redeclare them would pass the first
+  # half of this alone.
   def test_the_migration_carries_a_group_with_its_members_and_properties
     Dir.mktmpdir do |dir|
       path = Pathname.new(dir) / "contacts.db"
@@ -2579,15 +2732,16 @@ class StoreTest < Minitest::Test
 
       ProTacts::Store.connect(path) do |store|
         contact = store.contact("aiden")
-        assert_includes contact.vcard.to_s, HOUSEHOLD_ADDRESS
+        assert_includes contact.vcard.to_s, RENDERED_ADDRESS
         nous = group_named(store, "Booles").id
-        assert_equal nous, contact.addresses.fetch(0).lent_by&.id
+        assert_equal nous, contact.served_addresses.fetch(0).lent_by&.id
 
         database(store)[:cards].where(id: "aiden").delete
         assert_empty database(store)[:group_members].all
 
-        database(store)[:groups].where(id: nous).delete
-        assert_empty database(store)[:group_properties].all
+        database(store)[:entities].where(id: nous).delete
+        assert_empty database(store)[:addresses].all
+        assert_empty database(store)[:notes].all
       end
     end
   end
@@ -2655,13 +2809,13 @@ class StoreTest < Minitest::Test
         db = database(store)
         nous = group_named(store, "Booles").id
         assert_match(/\A[k-z]{12}\z/, nous)
-        assert_equal [HOUSEHOLD_ADDRESS], store.group(nous).lines
+        assert_equal [HOUSEHOLD], store.group(nous).addresses
         assert_equal %w[aiden], store.group(nous).members
         assert_equal %w[create], store.group_changes_of(nous).map(&:action)
         moved = db[:group_changes].select_map(:group_id)
         assert_empty moved & %w[nous zzzz]
         assert moved.all? { it.match?(/\A[k-z]{12}\z/) }
-        tables = %i[groups group_properties group_members group_photos]
+        tables = %i[groups addresses group_members group_photos]
         tables.each { assert_equal 1, db[it].count, it }
 
         db[:entities].where(id: nous).delete
@@ -2727,6 +2881,33 @@ class StoreTest < Minitest::Test
     end
   end
 
+  # An Apple address moves onto the entity whole: its `pref` and the
+  # X-ABADR beside it ride on the row, no line is left behind in the
+  # stored card, and the served card carries both again.
+  def test_the_migration_carries_an_addresses_parameters_and_companions
+    apple = AIDEN.sub(
+      "END:VCARD\r\n",
+      "item1.ADR;type=HOME;type=pref:;;7 Calculus Close;London;;;\r\nitem1.X-ABADR:gb\r\nEND:VCARD\r\n",
+    )
+    Dir.mktmpdir do |dir|
+      path = Pathname.new(dir) / "contacts.db"
+      Sequel.connect("sqlite://#{path}") do |db|
+        Sequel::Migrator.run(db, ProTacts::Store::MIGRATIONS.to_s, target: 17)
+        db[:entities].insert(id: "kkkkllllmmmm")
+        db[:cards].insert(id: "aiden", vcard: apple, entity_id: "kkkkllllmmmm")
+      end
+
+      ProTacts::Store.connect(path) do |store|
+        address = store.contact("aiden").addresses.fetch(0)
+
+        assert_equal [[%w[type pref]], ["X-ABADR:gb"]], [address.parameters, address.companions]
+        assert_equal AIDEN, card_row(store, "aiden").fetch(:vcard)
+        assert_includes store.contact("aiden").vcard.to_s,
+                        "item1.ADR;type=pref;TYPE=HOME:;;7 Calculus Close;London;;;\r\nitem1.X-ABADR:gb\r\n"
+      end
+    end
+  end
+
   def test_the_migration_joins_several_notes_into_one
     two_notes = AIDEN.sub("END:VCARD\r\n", "NOTE:First.\r\nNOTE:Second.\r\nEND:VCARD\r\n")
     Dir.mktmpdir do |dir|
@@ -2745,18 +2926,136 @@ class StoreTest < Minitest::Test
       ProTacts::Store.connect(path) do |store|
         joined = AIDEN.sub("END:VCARD\r\n", "NOTE:First.\\n\\nSecond.\r\nEND:VCARD\r\n")
         assert_equal joined, store.contact("aiden").vcard.to_s
+        assert_equal "First.\n\nSecond.", store.contact("aiden").note
 
         assert_equal(
-          [HOUSEHOLD_ADDRESS, "NOTE:Gate code 1854.\\n\\nBins on Tuesday."],
-          group_named(store, "Booles").lines,
+          [HOUSEHOLD, "Gate code 1854.\n\nBins on Tuesday."],
+          [group_named(store, "Booles").addresses.fetch(0), group_named(store, "Booles").note],
         )
-        marker = store.contact("znorth").lent_markers.fetch(0)
+        marker = store.contact("znorth").lent.fetch(0).marker_line
         served = ZED.sub(
           "END:VCARD\r\n",
-          "NOTE:One only.\\n\\nShared · Booles:\\nGate code 1854.\\n\\nBins on Tuesday.\r\n" \
-          "#{HOUSEHOLD_ADDRESS}\r\n#{marker}\r\nEND:VCARD\r\n",
+          "#{RENDERED_ADDRESS}\r\nNOTE:One only.\\n\\nShared · Booles:\\nGate code 1854.\\n\\nBins on Tuesday.\r\n" \
+          "#{marker}\r\nEND:VCARD\r\n",
         )
         assert_equal served, store.contact("znorth").vcard.to_s
+      end
+    end
+  end
+
+  # 018 changes what a client downloads for a card holding an address
+  # or a note, or lent one, so each such card is logged at the etag
+  # the store now serves — the ctag and a sync token's delta are the
+  # log — and a card holding neither serves its bytes as before and is
+  # not. The logged diff runs from the stored card rather than the one
+  # served at 017, so a member's shows what its group lent as added.
+  def test_the_component_migration_logs_each_card_whose_served_card_moved
+    own = AIDEN.sub("UID:aiden", "ADR:;;1 Long Road;;;;\r\nUID:aiden")
+    xavi = ZED.gsub("znorth", "xavi").sub("FN:Zed", "FN:Xavi")
+    version = Digest::SHA256.hexdigest([HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE, "Booles"].join("\0"))
+    stored = {"aiden" => own, "xavi" => xavi, "znorth" => ZED}
+    served = stored.merge(
+      "xavi" => xavi.sub(
+        "END:VCARD\r\n",
+        "#{HOUSEHOLD_ADDRESS}\r\nNOTE:Shared · Booles:\\nGate code 1854.\r\nX-PT-LENT:Booles:#{version}\r\nEND:VCARD\r\n",
+      ),
+    )
+    Dir.mktmpdir do |dir|
+      path = Pathname.new(dir) / "contacts.db"
+      Sequel.connect("sqlite://#{path}") do |db|
+        Sequel::Migrator.run(db, ProTacts::Store::MIGRATIONS.to_s, target: 17)
+        stored.each.with_index do |(id, card), index|
+          entity = %w[k l m].fetch(index) * 12
+          db[:entities].insert(id: entity)
+          db[:cards].insert(id:, vcard: card, entity_id: entity)
+          db[:changes].insert(
+            card_id: id,
+            action: "put",
+            etag: ProTacts::ContactDetails.etag_for(vcard(served.fetch(id))),
+            diff: ProTacts::CardDiff.between(nil, vcard(served.fetch(id))).to_json,
+          )
+        end
+        {"nnnnnnnnnnnn" => "Booles", "oooooooooooo" => "Bowls"}.each do |id, name|
+          db[:entities].insert(id:)
+          db[:groups].insert(id:, name:)
+        end
+        db[:group_properties].insert(group_id: "nnnnnnnnnnnn", position: 0, line: HOUSEHOLD_ADDRESS)
+        db[:group_properties].insert(group_id: "nnnnnnnnnnnn", position: 1, line: HOUSEHOLD_NOTE)
+        db[:group_members].insert(group_id: "nnnnnnnnnnnn", card_id: "xavi")
+        # A group lending nothing, which moves no member's card.
+        db[:group_members].insert(group_id: "oooooooooooo", card_id: "znorth")
+      end
+
+      ProTacts::Store.connect(path) do |store|
+        logged = store.changes(after: 3)
+
+        assert_equal %w[aiden xavi], logged.map(&:card_id)
+        logged.each { assert_equal ["put", store.contact(it.card_id).etag], [it.action, it.etag] }
+        assert_equal "5", store.ctag
+        assert_equal store.changes_of("znorth").fetch(0).etag, store.contact("znorth").etag
+        logged.each do |change|
+          expected = ProTacts::CardDiff.between(vcard(stored.fetch(change.card_id)), store.contact(change.card_id).vcard)
+          assert_equal expected, change.diff, change.card_id
+        end
+        assert_equal [[], []], [logged.fetch(0).diff.added, logged.fetch(0).diff.removed]
+        refute_empty logged.fetch(1).diff.added
+      end
+    end
+  end
+
+  # The example above over generated books: whatever each card holds
+  # of its own and whichever groups lend it what, a card whose served
+  # card the move changes — one holding an address or a note above its
+  # UID, where the composition will not put it back, or a member of a
+  # group lending either — is logged once at the etag it now serves,
+  # and any other card is not logged and serves the card stored at 017.
+  # Each case builds on a copy of one database migrated to 017, the
+  # change log test's own economy.
+  def test_the_component_migration_logs_exactly_the_cards_it_moved
+    ids = %w[ada bob cy]
+    groups = {"nnnnnnnnnnnn" => "Booles", "oooooooooooo" => nil}
+    Dir.mktmpdir do |dir|
+      template = Pathname.new(dir) / "template.db"
+      Sequel.connect("sqlite://#{template}") { Sequel::Migrator.run(it, ProTacts::Store::MIGRATIONS.to_s, target: 17) }
+      runs = 0
+      Hegel.test(test_cases: 50) do |tc|
+        path = Pathname.new(dir) / "#{runs += 1}.db"
+        FileUtils.cp(template, path)
+        lends = groups.keys.to_h { [it, tc.draw(sets(sampled_from([HOUSEHOLD_ADDRESS, HOUSEHOLD_NOTE]))).to_a] }
+        books = ids.to_h { |id|
+          own = tc.draw(sets(sampled_from(["ADR:;;1 Long Road;;;;", "NOTE:Own note."]))).map { "#{it}\r\n" }
+          card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:#{id}\r\n#{own.join}UID:#{id}\r\nEND:VCARD\r\n"
+          birthday = tc.draw(optional(just(ProTacts::Birthday.new(year: 1985, month: 4, day: 12))))
+          [id, [card, birthday, tc.draw(sets(sampled_from(groups.keys))).to_a]]
+        }
+        Sequel.connect("sqlite://#{path}") do |db|
+          groups.each do |id, name|
+            db[:entities].insert(id:)
+            db[:groups].insert(id:, name:)
+            lends.fetch(id).each.with_index { |line, position| db[:group_properties].insert(group_id: id, position:, line:) }
+          end
+          books.each.with_index do |(id, (card, birthday, member_of)), index|
+            entity = %w[k l m].fetch(index) * 12
+            db[:entities].insert(id: entity)
+            db[:cards].insert(id:, vcard: card, entity_id: entity)
+            db[:birthdays].insert(card_id: id, **birthday.to_h) if birthday
+            member_of.each { db[:group_members].insert(group_id: it, card_id: id) }
+          end
+        end
+        moved = books.select { |_, (card, _, member_of)|
+          card.match?(/^(ADR|NOTE):/) || member_of.any? { !lends.fetch(it).empty? }
+        }.keys
+
+        ProTacts::Store.connect(path) do |store|
+          assert_equal moved, store.changes.map(&:card_id)
+          store.changes.each { assert_equal store.contact(it.card_id).etag, it.etag }
+          assert_equal moved.length.to_s, store.ctag
+          (ids - moved).each do |id|
+            card, birthday, = books.fetch(id)
+            expected = birthday ? card.sub("END:VCARD\r\n", "#{birthday.to_line}\r\nEND:VCARD\r\n") : card
+            assert_equal expected, store.contact(id).vcard.to_s
+          end
+        end
       end
     end
   end
@@ -2793,6 +3092,12 @@ class StoreTest < Minitest::Test
       # first is a client that has never synced.
       @tokens = Hegel::Stateful::Pool.new(tc)
       @tokens.add([0, {}])
+      # Each group's lines and how many `lines` entries its log held at
+      # the last check, for the step that moves them to be measured by.
+      @groups = {}
+      # Every card exists from the start, so a group has members to
+      # lend to within a step or two rather than only after the puts.
+      IDS.each { @store.put(it, card(tc, it)) }
     end
 
     # A card a write might carry: any name, and a TEL or two that may
@@ -2817,7 +3122,7 @@ class StoreTest < Minitest::Test
     rule(:edit) do |tc|
       id = tc.draw(sampled_from(IDS))
       tc.assume(@store.contact(id))
-      @store.save_edit(id, card(tc, id), birthday: nil)
+      @store.save_edit(id, card(tc, id), birthday: nil, addresses: [], note: nil)
     end
 
     rule(:delete) do |tc|
@@ -2853,8 +3158,298 @@ class StoreTest < Minitest::Test
       raise "#{id}'s history rebuilds #{rebuilt}, not #{lines}" unless rebuilt.reject { |_, count| count.zero? } == lines.tally
     end
 
+    # The groups' writes, which move cards nobody wrote to: names that
+    # collide, a book's among them, and components the member edits
+    # below can find in a served card.
+    GROUP_NAMES = [nil, "Booles", "Curies", "sync:Alpha Chen"].freeze #: Array[String?]
+    ADDRESSES = [HOUSEHOLD, HOUSEHOLD.with(street: "9 Calculus Close", label: "work")].freeze #: Array[ProTacts::Contact::Address]
+    NOTES = ["Gate code 1854.", "Gate code 1912."].freeze #: Array[String]
+
+    # A member's edits to what its groups lend, as the substitution a
+    # client makes in the served card: a street rewritten, an address
+    # deleted, a note section rewritten or emptied.
+    MEMBER_EDITS = [
+      ["7 Calculus Close", "8 Calculus Close"],
+      ["9 Calculus Close", "8 Calculus Close"],
+      ["8 Calculus Close", "7 Calculus Close"],
+      ["#{RENDERED_ADDRESS}\r\n", ""],
+      ["Gate code 1854.", "Gate code 1912."],
+      ["Gate code 1912.", ""],
+    ].freeze #: Array[[String, String]]
+
+    def a_group(tc)
+      groups = @store.all_groups
+      tc.assume(!groups.empty?)
+      tc.draw(sampled_from(groups))
+    end
+
+    def a_card(tc)
+      ids = @store.contact_ids
+      tc.assume(!ids.empty?)
+      tc.draw(sampled_from(ids))
+    end
+
+    # The names no group holds, and nameless, which any number may be.
+    def free_names = (GROUP_NAMES - @store.all_groups.map(&:name)) | [nil]
+
+    def set_components(tc, id)
+      @store.set_group_components(
+        id, tc.draw(arrays(sampled_from(ADDRESSES), max_size: 2)), tc.draw(optional(sampled_from(NOTES)))
+      )
+    end
+
+    # Created with members and components, the admin's two saves in a
+    # row, so a lending group is one step away rather than three. At
+    # least one member where there is a card: an empty group is the
+    # draw's favourite, and moves no card.
+    rule(:create_group) do |tc|
+      ids = @store.contact_ids
+      members = ids.empty? ? [] : tc.draw(sets(sampled_from(ids), min_size: 1, max_size: 3)).to_a
+      id = @store.create_group(name: tc.draw(sampled_from(free_names)), members:)
+      set_components(tc, id)
+    end
+
+    # Any rename #rename_group takes: a book's group keeps its name,
+    # and a name is one group's.
+    rule(:rename_group) do |tc|
+      group = a_group(tc)
+      tc.assume(!group.sync?)
+      @store.rename_group(group.id, name: tc.draw(sampled_from(free_names)))
+    end
+
+    rule(:set_group_components) do |tc|
+      set_components(tc, a_group(tc).id)
+    end
+
+    rule(:join) do |tc|
+      @store.add_member(a_group(tc).id, a_card(tc))
+    end
+
+    rule(:leave) do |tc|
+      @store.remove_member(a_group(tc).id, a_card(tc))
+    end
+
+    rule(:delete_group) do |tc|
+      group = a_group(tc)
+      tc.assume(group.name != ProTacts::Group::EVERYONE)
+      @store.delete_group(group.id)
+    end
+
+    # A member PUTs its served card back with one lent component
+    # edited, the marker vouching for it, so the edit reaches the group.
+    rule(:member_put) do |tc|
+      members = @store.contacts.reject { it.lent.empty? }
+      tc.assume(!members.empty?)
+      member = tc.draw(sampled_from(members))
+      served = member.vcard.to_s
+      edits = MEMBER_EDITS.select { served.include?(it.first) }
+      tc.assume(!edits.empty?)
+      from, to = tc.draw(sampled_from(edits))
+      @store.put(member.id, ProTacts::VCard.new(served.sub(from, to)))
+    end
+
     invariant(:the_ctag_is_the_last_entry) do
       raise "the ctag is #{@store.ctag}" unless @store.ctag == (@store.changes.last&.sequence || 0).to_s
+    end
+
+    # The log never misses a served change: whatever wrote a card's
+    # bytes, the card's last entry carries what it serves now.
+    invariant(:every_card_serves_its_last_entry) do
+      @store.contacts.each do |contact|
+        logged = @store.changes_of(contact.id).first&.etag
+        raise "#{contact.id} serves #{contact.etag}, but its last entry is #{logged}" unless logged == contact.etag
+      end
+    end
+
+    # The group log's counterpart: a step that moved a group's lines
+    # logged one `lines` entry for it, and a step that moved none
+    # logged none (docs/plans/2026-09-23-group-change-log.md, "One
+    # entry per primitive"). No rule writes one group's lines twice,
+    # and a group made this step started from none.
+    invariant(:a_group_logs_each_move_of_its_lines) do
+      now = @store.all_groups.to_h { |group|
+        logged = @store.group_changes_of(group.id).count { it.action == ProTacts::Store::GroupAction::LINES }
+        [group.id, [group.composed_lines, logged]]
+      }
+      now.each do |id, (lines, logged)|
+        was, was_logged = @groups.fetch(id, [[], 0])
+        moved = was == lines ? 0 : 1
+        raise "#{id}'s lines went #{was} to #{lines} over #{logged - was_logged} entries" unless logged - was_logged == moved
+      end
+      @groups = now
+    end
+
+    # And what the entries carry: a group's history, replayed oldest
+    # first, rebuilds the name it goes by and the lines it lends —
+    # #read_history's promise, in the group log's spelling.
+    invariant(:a_groups_history_rebuilds_it) do
+      @store.all_groups.each do |group|
+        name = nil
+        lines = Hash.new(0)
+        @store.group_changes_of(group.id).reverse_each do |change|
+          case change.action
+          when ProTacts::Store::GroupAction::CREATE, ProTacts::Store::GroupAction::RENAME
+            name = change.detail.fetch("name")
+          when ProTacts::Store::GroupAction::LINES
+            change.detail.fetch("removed").each { lines[it] -= 1 }
+            change.detail.fetch("added").each { lines[it] += 1 }
+          end
+        end
+        lines = lines.reject { |_, count| count.zero? }
+        unless name == group.name && lines == group.composed_lines.tally
+          raise "#{group.id}'s history rebuilds #{name.inspect} lending #{lines}, not #{group.name.inspect} lending #{group.composed_lines}"
+        end
+      end
+    end
+  end
+
+  ## Address ids
+
+  OTHER_ADDRESS = "ADR:;;2 Short Road;;;;" #: String
+
+  def test_a_put_saying_the_same_addresses_keeps_their_ids
+    two = AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")
+
+    with_store({"aiden" => two}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s))
+
+      assert_equal 2, ids.length
+      assert_equal ids, address_ids(store, entity_of(store, "aiden"))
+    end
+  end
+
+  def test_a_reorder_moves_each_address_with_its_id
+    other = HOUSEHOLD.with(street: "9 Calculus Close")
+
+    with_store do |store|
+      id = store.create_group(name: nil)
+      store.set_group_components(id, [HOUSEHOLD, other], nil)
+      ids = address_ids(store, id)
+
+      store.set_group_components(id, [other, HOUSEHOLD], nil)
+
+      assert_equal ids.reverse, address_ids(store, id)
+    end
+  end
+
+  # One address left over on each side is that address edited, so a
+  # move keeps the id the Christmas list names it by.
+  def test_an_edit_of_one_address_keeps_its_id
+    edited = OTHER_ADDRESS.sub("2 Short", "3 Short")
+
+    with_store({"aiden" => AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub(OTHER_ADDRESS, edited)))
+
+      assert_equal ids, address_ids(store, entity_of(store, "aiden"))
+      assert_equal "3 Short Road", store.contact("aiden").addresses.fetch(1).street
+      assert_empty sentry_messages
+    end
+  end
+
+  # Two edits at once could pair either way round, so neither keeps an
+  # id rather than one taking the other's, and the loss is reported.
+  def test_two_edits_at_once_are_new_addresses
+    with_store({"aiden" => AIDEN.sub("END:VCARD\r\n", "#{OWN_ADDRESS}\r\n#{OTHER_ADDRESS}\r\nEND:VCARD\r\n")}) do |store|
+      ids = address_ids(store, entity_of(store, "aiden"))
+      served = store.contact("aiden").vcard.to_s
+
+      store.put("aiden", vcard(served.sub("1 Long", "4 Long").sub("2 Short", "3 Short")))
+
+      assert_empty address_ids(store, entity_of(store, "aiden")) & ids
+      assert_equal ["a write dropped 2 address id(s) it could not pair with the addresses that replaced them"],
+                   sentry_messages
+    end
+  end
+
+  def test_a_deleted_addresses_id_is_never_handed_out_again
+    other = HOUSEHOLD.with(street: "9 Calculus Close")
+    third = HOUSEHOLD.with(street: "11 Calculus Close")
+
+    with_store do |store|
+      id = store.create_group(name: nil)
+      store.set_group_components(id, [HOUSEHOLD, other], nil)
+      kept, deleted = address_ids(store, id)
+
+      store.set_group_components(id, [HOUSEHOLD], nil)
+      store.set_group_components(id, [HOUSEHOLD, third], nil)
+
+      ids = address_ids(store, id)
+      assert_equal kept, ids.fetch(0)
+      refute_includes ids, deleted
+      assert_empty sentry_messages
+    end
+  end
+
+  # The edit names its row by position (EditedContact::AddressEdit),
+  # so the group's address keeps its id whatever else the PUT moved.
+  def test_a_members_edit_of_a_lent_address_keeps_the_groups_id
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS])
+      ids = address_ids(store, id)
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub(RENDERED_ADDRESS, RENDERED_EDITED_ADDRESS)))
+
+      assert_equal ids, address_ids(store, id)
+      assert_equal "8 Calculus Close", store.group(id).addresses.fetch(0).street
+    end
+  end
+
+  def test_a_members_deletion_of_a_lent_address_leaves_the_others_ids
+    other = "ADR;TYPE=work:;;9 Calculus Close;London;England;NW1 1AB;United Kingdom"
+
+    with_store({"aiden" => AIDEN}) do |store|
+      id = FixtureData.seed_group(store, members: ["aiden"], lines: [HOUSEHOLD_ADDRESS, other])
+      _, kept = address_ids(store, id)
+
+      store.put("aiden", vcard(store.contact("aiden").vcard.to_s.sub("#{RENDERED_ADDRESS}\r\n", "")))
+
+      assert_equal [kept], address_ids(store, id)
+    end
+  end
+
+  # Whatever two lists a write goes between, every address the two
+  # share keeps a row that said what it says, at most one row is kept
+  # for an address it did not say (the edit), and every other row is
+  # newer than any the entity had. Drawn from a few addresses, so that
+  # the lists share some and repeat some.
+  def test_a_rewrite_keeps_an_id_only_for_the_address_it_named
+    Dir.mktmpdir do |dir|
+      template = Pathname.new(dir) / "template.db"
+      ProTacts::Store.connect(template) {}
+      runs = 0
+      Hegel.test(test_cases: 50) do |tc|
+        path = Pathname.new(dir) / "#{runs += 1}.db"
+        FileUtils.cp(template, path)
+        ProTacts::Store.connect(path) do |store|
+          pool = tc.draw(arrays(read_addresses, min_size: 1, max_size: 3))
+          before = tc.draw(arrays(sampled_from(pool), max_size: 4))
+          after = tc.draw(arrays(sampled_from(pool), max_size: 4))
+          id = store.create_group(name: nil)
+          store.set_group_components(id, before, nil)
+          old = address_ids(store, id).zip(before).to_h
+
+          store.set_group_components(id, after, nil)
+
+          ids = address_ids(store, id)
+          assert_equal ids.uniq, ids
+          assert_equal after, store.group(id).addresses
+          rows = ids.zip(after)
+          same, rest = rows.partition { |row, address| old[row]&.reads_as?(address) }
+          edited, added = rest.partition { |row, _| old.key?(row) }
+          left = before.dup
+          shared = after.count { |address|
+            index = left.index { it.reads_as?(address) }
+            left.delete_at(index) if index
+          }
+          assert_equal shared, same.length
+          assert_operator edited.length, :<=, 1
+          added.each { |row, _| assert_operator row, :>, old.keys.max || 0 }
+        end
+      end
     end
   end
 
@@ -2900,6 +3495,12 @@ class StoreTest < Minitest::Test
 
   def card_row(store, id)
     database(store)[:cards].where(id:).sole
+  end
+
+  def entity_of(store, card_id) = card_row(store, card_id).fetch(:entity_id)
+
+  def address_ids(store, entity_id)
+    database(store)[:addresses].where(entity_id:).order(:position).select_map(:id)
   end
 
   # A group by its name, for a test whose group a migration re-minted.

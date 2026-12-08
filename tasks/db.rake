@@ -1,6 +1,7 @@
 # A readable copy of what the store cannot rebuild: each stored card as
-# its bytes, the birthdays, the groups and their photos, and the books,
-# split the way the store splits them
+# its bytes, the birthdays, addresses, and notes beside the cards, the
+# groups and their photos, and the books, split the way the store splits
+# them
 # (docs/plans/2026-09-12-database-dump.md,
 # docs/plans/2026-09-19-books-in-the-dump.md,
 # docs/plans/2026-10-12-group-photos.md). cards/ and groups/ are made
@@ -36,11 +37,27 @@ module Db
       }
       dump_file(@dump / "birthdays.yml", YAML.dump(birthdays))
 
+      # The components a card's entity holds, keyed by card id like the
+      # birthdays: the stored bytes carry none of them
+      # (docs/plans/2026-10-25-contacts-on-entities.md).
+      addresses = snapshot.addresses.sort_by { |id, _| id }.to_h { |id, rows| [id, rows.map { address_fields(it) }] }
+      dump_file(@dump / "addresses.yml", YAML.dump(addresses))
+      dump_file(@dump / "notes.yml", YAML.dump(snapshot.notes.sort_by { |id, _| id }.to_h))
+
       # A photo beside its group's YAML, named by the type its bytes
-      # sniffed to, so the dump opens as the picture it is.
+      # sniffed to, so the dump opens as the picture it is. The
+      # components as the group holds them, not the lines a card
+      # composes — the dump holds what the store cannot rebuild. The
+      # addresses are the snapshot's, which carry their ids, rather than
+      # the Group's, which carry none.
       photos = snapshot.group_photos.to_h { |id, photo| ["#{id}.#{photo.mime_type.delete_prefix("image/")}", photo.bytes] }
       dump_directory(groups, snapshot.groups.to_h { |group|
-        ["#{group.id}.yml", YAML.dump({"name" => group.name, "lines" => group.lines, "members" => group.members})]
+        ["#{group.id}.yml", YAML.dump({
+          "name" => group.name,
+          "addresses" => snapshot.group_addresses.fetch(group.id, []).map { address_fields(it) },
+          "note" => group.note,
+          "members" => group.members,
+        }.compact)]
       }.merge(photos))
 
       dump_file(@dump / "books.yml", YAML.dump(snapshot.books))
@@ -53,6 +70,21 @@ module Db
     def cards = @dump / "cards"
 
     def groups = @dump / "groups"
+
+    # An address as the dump writes it, a card's and a group's alike:
+    # what the row holds, id first, leaving out a label, parameters, or
+    # companions it has none of. The id is what a link to the address
+    # names (docs/plans/2026-12-05-address-ids.md), so a dump without
+    # it could not put a link back.
+    def address_fields(stored)
+      address = stored.address
+      {"id" => stored.id,
+       "po_box" => address.po_box, "extended" => address.extended, "street" => address.street,
+       "locality" => address.locality, "region" => address.region, "postal_code" => address.postal_code,
+       "country" => address.country, "label" => address.label,
+       "parameters" => address.parameters, "companions" => address.companions}
+        .reject { |_, value| value.nil? || value == [] }
+    end
 
     # A directory holding exactly these files, so what left the store
     # leaves the dump.
@@ -101,7 +133,7 @@ module Db
 end
 
 namespace :db do
-  desc "Dump the cards, birthdays, groups, and books into the data directory's dump/ and commit them there (DUMP=path to move it)"
+  desc "Dump the cards, their addresses and notes, birthdays, groups, and books into the data directory's dump/ and commit them there (DUMP=path to move it)"
   task :dump do
     require "pro_tacts/store"
 
