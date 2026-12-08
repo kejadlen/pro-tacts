@@ -658,6 +658,7 @@ class AdminGroupsPagesTest < Minitest::Test
       get "/search/results", q: "boole"
 
       assert_includes last_response.body, %(<a href="/groups/#{id}">)
+      assert_includes last_response.body, %(<h2 class="type-label">1 group</h2>)
     end
   end
 

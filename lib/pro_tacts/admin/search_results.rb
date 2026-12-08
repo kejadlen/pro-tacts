@@ -11,9 +11,10 @@ module ProTacts
     # in: the contacts a query matches in the order Search ranks them
     # and then the groups — a group is a record the search reaches as
     # surely as a contact is (docs/DESIGN.md, "When adding something
-    # new"). The contacts stop at LIMIT, and the rest are counted
-    # rather than listed: the answer to a query that long is a longer
-    # query (docs/plans/2026-10-17-search-keys.md).
+    # new"). Each heading counts its matches. The contacts stop at
+    # LIMIT, and the rest are counted rather than listed: the answer
+    # to a query that long is a longer query
+    # (docs/plans/2026-10-17-search-keys.md).
     class SearchResults < Phlex::HTML
       LIMIT = 50 #: Integer
 
@@ -41,19 +42,24 @@ module ProTacts
         end
 
         if @contacts.any?
-          h2(class: "type-label") { @recent ? "recently updated" : "contacts" }
+          h2(class: "type-label") { @recent ? "recently updated" : counted(@contacts.length + @more, "contact") }
           ul(class: "card") { @contacts.each { render RecentRow.new(row: it) } }
           p(class: "type-body-sm") { "#{@more} more. Keep typing to narrow them down." } if @more.positive?
         end
         return if @groups.empty?
 
-        h2(class: "type-label") { "groups" }
+        h2(class: "type-label") { counted(@groups.length, "group") }
         ul(class: "card") do
           @groups.each do |group|
             render ListItem.new(href: "/groups/#{group.id}") { render GroupLabel.new(group:) }
           end
         end
       end
+
+      private
+
+      #: (Integer count, String noun) -> String
+      def counted(count, noun) = count == 1 ? "1 #{noun}" : "#{count} #{noun}s"
     end
   end
 end

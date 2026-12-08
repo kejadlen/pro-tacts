@@ -414,7 +414,7 @@ class AdminContactsPagesTest < Minitest::Test
 
       assert_equal 200, last_response.status
       assert_equal "text/html; charset=utf-8", last_response["Content-Type"]
-      assert last_response.body.start_with?(%(<h2 class="type-label">contacts</h2>))
+      assert last_response.body.start_with?(%(<h2 class="type-label">1 contact</h2>))
       refute_includes last_response.body, "<html"
       assert_includes last_response.body, %(<a href="/contacts/ada">)
     end
@@ -576,6 +576,7 @@ class AdminContactsPagesTest < Minitest::Test
       get "/search/results", q: "ada"
 
       assert_equal limit, last_response.body.scan("<li").length
+      assert_includes last_response.body, %(<h2 class="type-label">#{limit + 2} contacts</h2>)
       assert_includes last_response.body, "2 more. Keep typing to narrow them down."
     end
   end
