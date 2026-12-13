@@ -92,7 +92,7 @@ module ProTacts
           # not_found handler fills in, same as the page below.
           if contact
             response["Content-Type"] = "text/html; charset=utf-8"
-            Admin::ContactsEdit.call(contact:, login: @login, back: edit_back(contact))
+            Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", back: edit_back(contact))
           end
         end
 
@@ -351,7 +351,7 @@ module ProTacts
     #: (StoredContact contact, ?notice: String) -> String
     def edit_screen(contact, notice: nil)
       response["Content-Type"] = "text/html; charset=utf-8"
-      Admin::ContactsEdit.call(contact:, login: @login, notice:, back: edit_back(contact))
+      Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", notice:, back: edit_back(contact))
     end
 
     # The edit's way back, named by the route rather than left to the

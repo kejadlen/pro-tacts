@@ -54,7 +54,6 @@ class ImportMergeTest < Minitest::Test
     STORED.each_line.reject { it.start_with?("END:") }.each do |line|
       assert_includes folded, line
     end
-    assert_equal "jane", merge.contact.id
     refute_includes folded, "ABC-123"
   end
 

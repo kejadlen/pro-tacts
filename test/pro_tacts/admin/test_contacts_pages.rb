@@ -220,6 +220,16 @@ class AdminContactsPagesTest < Minitest::Test
     end
   end
 
+  def test_editing_a_nameless_card_titles_it_with_its_id
+    nameless = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:nameless\r\nEND:VCARD\r\n"
+
+    with_contacts({"nameless" => nameless}) do
+      get "/contacts/nameless/edit"
+
+      assert_includes last_response.body, "— Edit nameless</title>"
+    end
+  end
+
   # Finding a contact is the header's search, which matches more than
   # a name; the list has no filter of its own to disagree with it.
   def test_contacts_has_no_filter_of_its_own

@@ -14,7 +14,7 @@ module ProTacts
     # ships no signatures and the views are ignored (see the
     # Steepfile).
     class ContactsEdit
-      def self.call: (contact: Contact, login: String, ?notice: String?, ?action: String?, ?back: [String, String]?, ?aside: untyped, ?fields: untyped, ?lead: untyped, ?sidebar: untyped, ?save: String?) -> String
+      def self.call: (contact: Contact, login: String, action: String, ?notice: String?, ?back: [String, String]?, ?aside: untyped, ?fields: untyped, ?lead: untyped, ?sidebar: untyped, ?save: String?) -> String
     end
 
     class Dashboard
@@ -93,10 +93,8 @@ module ProTacts
       def self.call: (contact: StoredContact, login: String, groups: Array[ListedGroup], all_groups: Array[Store::GroupChoice], aside: untyped, sidebar: untyped, edit: String, land: String, ?notice: String?) -> String
     end
 
-    # Its name_label is the import's list rows' (Web#import_row), and
-    # its search_key is the fold Search matches on.
+    # Its search_key is the fold Search matches on.
     module Format
-      def self.name_label: (Contact | ListedContact contact) -> String
       def self.search_key: (String value) -> String
     end
 

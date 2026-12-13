@@ -85,20 +85,20 @@ module ProTacts
 
       # Every row hands over the group that lends it, nil where the
       # card's own — provenance carried on the row
-      # (Contact::Phone#lent_by and kin), not re-derived from the
-      # composed bytes. The birthday hands over none: it is the model
-      # beside the card, and a group holds only addresses and notes
-      # anyway (see db/migrations/004_groups.rb).
+      # (Contact::Address#lent_by), not re-derived from the composed
+      # bytes. The birthday hands over none: it is the model beside the
+      # card, and a group holds only addresses and notes anyway
+      # (see db/migrations/004_groups.rb).
       def rows
         groups_row
         @contact.phones.each do |phone|
-          row(phone.label || "phone", phone.value, phone.lent_by)
+          row(phone.label || "phone", phone.value)
         end
         @contact.emails.each do |email|
-          row(email.label || "email", email.value, email.lent_by)
+          row(email.label || "email", email.value)
         end
         @contact.handles.each do |handle|
-          row(handle.label || "handle", handle.value, handle.lent_by)
+          row(handle.label || "handle", handle.value)
         end
         @contact.addresses.each do |address|
           row(address.label || "address", address.display_lines, address.lent_by, href: address.map_url)

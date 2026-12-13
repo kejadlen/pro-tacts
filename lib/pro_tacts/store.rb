@@ -1250,9 +1250,9 @@ module ProTacts
           card_parameters.insert(card_id: id, position:, name:, value:)
         end
       end
-      contact = Contact.new(id:, stored: vcard, birthday: nil, inherited: [])
+      contact = Contact.new(stored: vcard, birthday: nil, inherited: [])
       search_keys.insert(card_id: id, key: Admin::Search.key(contact).to_json)
-      sort_keys.insert(card_id: id, sort_key: contact.sort_key)
+      sort_keys.insert(card_id: id, sort_key: ListedContact.new(id:, contact:, photo: false).sort_key)
     end
 
     # Applies whatever migrations the database has not seen. On one it is
@@ -1342,9 +1342,9 @@ module ProTacts
           )
           VCard::Parser::Line.new(property:, verbatim: "#{VCard.header_of(property)}#{property.value}\r\n", error: nil)
         }
-        contact = Contact.new(id:, stored: VCard.of(read), birthday: birthdays[id], inherited: inherited.fetch(id, []))
+        contact = Contact.new(stored: VCard.of(read), birthday: birthdays[id], inherited: inherited.fetch(id, []))
         head = heads[id]
-        listed = ListedContact.new(contact, photo: !head.nil? && Contact.photo_head?(head))
+        listed = ListedContact.new(id:, contact:, photo: !head.nil? && Contact.photo_head?(head))
         [id, listed] #: [String, ListedContact]
       }
     end

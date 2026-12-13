@@ -2,7 +2,7 @@
 # and ::Address are Data classes, whose members the inline parser cannot read: Data.define
 # leaves them no constant super class. Each is marked `@rbs skip` in
 # contact.rb and signed here; Contact itself is a plain class and
-# carries its signature inline.
+# carries its signature inline, as does ContactReadings.
 module ProTacts
   class Contact
     # The repeatable rows' classes, which the editor walks alike
@@ -16,9 +16,8 @@ module ProTacts
       attr_reader types: Array[String]
       attr_reader line: VCard::Parser::Line
       attr_reader property: VCard::Parser::Property
-      attr_reader lent_by: Group?
 
-      def self.new: (value: String, label_line: VCard::Parser::Line?, types: Array[String], line: VCard::Parser::Line, property: VCard::Parser::Property, lent_by: Group?) -> instance
+      def self.new: (value: String, label_line: VCard::Parser::Line?, types: Array[String], line: VCard::Parser::Line, property: VCard::Parser::Property) -> instance
     end
 
     class Email
@@ -27,9 +26,8 @@ module ProTacts
       attr_reader types: Array[String]
       attr_reader line: VCard::Parser::Line
       attr_reader property: VCard::Parser::Property
-      attr_reader lent_by: Group?
 
-      def self.new: (value: String, label_line: VCard::Parser::Line?, types: Array[String], line: VCard::Parser::Line, property: VCard::Parser::Property, lent_by: Group?) -> instance
+      def self.new: (value: String, label_line: VCard::Parser::Line?, types: Array[String], line: VCard::Parser::Line, property: VCard::Parser::Property) -> instance
     end
 
     class Handle
@@ -38,9 +36,8 @@ module ProTacts
       attr_reader scheme: String
       attr_reader line: VCard::Parser::Line
       attr_reader property: VCard::Parser::Property
-      attr_reader lent_by: Group?
 
-      def self.new: (service: String?, value: String, scheme: String, line: VCard::Parser::Line, property: VCard::Parser::Property, lent_by: Group?) -> instance
+      def self.new: (service: String?, value: String, scheme: String, line: VCard::Parser::Line, property: VCard::Parser::Property) -> instance
     end
 
     class Note

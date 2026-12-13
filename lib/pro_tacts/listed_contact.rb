@@ -1,5 +1,4 @@
 require "pro_tacts/contact"
-require "pro_tacts/vcard"
 
 module ProTacts
   # A contact as a list shows it: what a row, a sort, or a search reads
@@ -8,72 +7,44 @@ module ProTacts
   # every card it draws, a picture's whole payload included, to show a
   # name beside an avatar.
   #
-  # Its readings are Contact's own, over a card written back out of the
-  # index's rows with the PHOTO left out, so a row and the contact's
-  # page cannot disagree about a name, a phone, or a lent address. That
-  # card is not the stored one: its bytes and its etag describe nothing
-  # a client is served, so this answers neither, and nothing that
-  # writes or guards a write takes one. Whether there is a picture is
-  # read from the first bytes the index holds of it (Contact#photo?).
+  # It holds the card's id and the index's Contact: one over the
+  # indexed rows written back out with the PHOTO left out, and what the
+  # card's groups lend it. Its readings are the card's own, through
+  # ContactReadings and Identified, the modules StoredContact reads
+  # through, so a row and the contact's page cannot disagree about a
+  # name, a phone, or a label. That card is not the stored one: its
+  # bytes, its etag, and its picture describe nothing a client is
+  # served, so this answers none of them, and nothing that writes or
+  # guards a write takes one. Whether there is a picture is read from
+  # the first bytes the index holds of it (Contact.photo_head?).
   class ListedContact
+    # @rbs @id: String
     # @rbs @contact: Contact
     # @rbs @photo: bool
     # @rbs @sort_key: String?
 
-    #: (Contact contact, photo: bool) -> void
-    def initialize(contact, photo:)
+    include ContactReadings
+    include ContactReadings::Identified
+
+    #: (id: String, contact: Contact, photo: bool) -> void
+    def initialize(id:, contact:, photo:)
+      @id = id
       @contact = contact
       @photo = photo
     end
 
-    #: () -> String
-    def id = @contact.id
-
-    #: () -> String?
-    def name = @contact.name
-
-    #: () -> Array[String?]?
-    def name_components = @contact.name_components
-
-    #: () -> String?
-    def nickname = @contact.nickname
-
-    #: () -> String
-    def name_label = @contact.name_label
-
-    #: () -> String
-    def initials = @contact.initials
+    attr_reader :id
 
     # Kept, since a sort asks at every comparison; nothing writes
     # through a listed contact to change it.
     #: () -> String
-    def sort_key = @sort_key ||= @contact.sort_key
-
-    #: (Contact | ListedContact other) -> Integer?
-    def <=>(other)
-      [sort_key, id] <=> [other.sort_key, other.id]
-    end
-
-    #: () -> String?
-    def organization = @contact.organization
-
-    #: () -> bool
-    def company? = @contact.company?
+    def sort_key = @sort_key ||= super
 
     #: () -> Birthday?
     def birthday = @contact.birthday
 
     #: () -> String?
     def birthday_label = @contact.birthday_label
-
-    #: () -> Array[VCard::Parser::Property]
-    def properties = @contact.properties
-
-    #: () -> Array[Contact::Phone]
-    def phones = @contact.phones
-
-    #: () -> Array[Contact::Email]
-    def emails = @contact.emails
 
     #: () -> Array[Contact::Address]
     def addresses = @contact.addresses
@@ -88,5 +59,12 @@ module ProTacts
     def inspect
       "#<#{self.class.name} id=#{id.inspect}#{" name=#{name.inspect}" if name}>"
     end
+
+    private
+
+    # The index's card, the one the readings walk; private, since it
+    # is not the stored card its name would promise a caller.
+    #: () -> VCard
+    def stored = @contact.stored
   end
 end
