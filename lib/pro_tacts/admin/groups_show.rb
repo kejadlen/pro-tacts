@@ -25,7 +25,6 @@ module ProTacts
     class GroupsShow < Phlex::HTML
       # @rbs @group: Group
       # @rbs @login: String
-      # @rbs @reading: Contact
       # @rbs @members: Array[ListedContact]
       # @rbs @named: Hash[String, ListedContact]
       # @rbs @changes: Array[Store::GroupChange]
@@ -35,7 +34,6 @@ module ProTacts
         @group = group
         @login = login
         @changes = changes
-        @reading = group.reading
         joined = group.members.to_set
         @members = contacts.select { joined.include?(it.id) }.sort
         @named = contacts.to_h { [it.id, it] }
@@ -81,26 +79,26 @@ module ProTacts
 
       #: () -> bool
       def lends?
-        @reading.addresses.any? || @reading.notes.any?
+        @group.addresses.any? || @group.note
       end
 
       #: () -> void
       def rows
-        @reading.addresses.each do |address|
+        @group.addresses.each do |address|
           row(address.label || "address") do
             a(href: address.map_url, target: "_blank", rel: "noreferrer") do
               address.display_lines.each { |line| div { line } }
             end
           end
         end
-        @reading.notes.each do |note|
-          row("notes") { div(style: "white-space: pre-wrap;") { note.value } }
+        if @group.note
+          row("notes") { div(style: "white-space: pre-wrap;") { @group.note } }
         end
       end
 
       # Rendered even with no members, because its head holds the way
       # to add one. Membership is edited here rather than in the
-      # editor, which edits only the lines the group holds; the link
+      # editor, which edits only the components the group holds; the link
       # opens the members screen (Admin::GroupsMembers), this list
       # made editable. It sits where a section's action does
       # (admin.css).

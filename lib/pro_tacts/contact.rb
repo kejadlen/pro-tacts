@@ -14,8 +14,8 @@ module ProTacts
   # the phones, emails, and handles a card carries as lines
   # (docs/plans/2026-10-25-contacts-on-entities.md, "The types").
   # Included by Contact and ListedContact, which replaces the
-  # one-by-one forwarding; the addresses and the notes, which a group
-  # can lend, are read from the holders, not from here.
+  # one-by-one forwarding; the addresses and the note are components
+  # and read from the holders, not from here.
   #
   # The readings walk the *stored* card — the host's `stored` — which
   # composes nothing. The served card adds only ADR, NOTE, and BDAY
@@ -167,10 +167,10 @@ module ProTacts
 
     # A property group to the `X-ABLabel` line anchoring it — the
     # label a line's group carries, on a different line than the row it
-    # describes. Read off the stored card's own lines: a group lends
-    # only bare `ADR` and `NOTE` (db/migrations/004_groups.rb), so
-    # every label the served card carries is one the stored card
-    # brought (docs/plans/2026-09-18-phone-labels.md, "Reading"). Keyed
+    # describes. Read off the stored card's own lines: a phone's label
+    # names a line the card brought, and the addresses a contact
+    # composes render under `item` groups of their own
+    # (Contact.address_lines), so the two never share one. Keyed
     # lowercased, a group name comparing without case as a property
     # name does and as EditedContact#label_of pairs them. A label with
     # no text labels nothing, and is left out.
@@ -264,34 +264,34 @@ module ProTacts
     end
   end
 
-  # What a card says, whether or not the book holds it: the stored
-  # card, the birthday, and the lines its groups lend it, from which
-  # #vcard composes the card a client downloads — the one model of a
-  # contact
+  # What a card says, with or without an entity behind it: the stored
+  # card, the birthday, and the addresses and note its entity holds,
+  # from which #vcard composes the card a client downloads — the one
+  # model of a contact
   # (docs/plans/2026-09-01-contact-is-the-model.md, generalized by
   # docs/plans/2026-10-25-contacts-on-entities.md, "The types").
   #
-  # A Contact with no id is a card on its way somewhere rather than a
-  # record in the book: an import's preview, a group's lines read back
-  # (Group#reading), the index's reading of a card (ListedContact
-  # holds one beside the card's id, and answers none of its bytes). A
-  # StoredContact is this class with the card's id — the subclass keeps
-  # a card the book does not hold out of the screens that link to a
-  # contact — and only the store makes one of those.
+  # An entity-less Contact is a card on its way somewhere rather than
+  # a record in the book: an import's preview, a submission being read
+  # back (EditedContact), the index's reading of a card (ListedContact
+  # holds one beside the card's id, and answers none of its bytes).
+  # The caller hands over the addresses and the note, because
+  # components are keyed by an entity it does not have. A
+  # StoredContact is this class with the card's id and the entity's —
+  # the subclass keeps an entity-less card out of the screens that link
+  # to a contact — and only the store makes one of those.
   #
   # What it holds is the *stored* card — a VCard rather than its bytes,
   # since every caller handing one over already had a card in hand and
   # a class holding bytes would have to make one to answer anything —
-  # with the birthday and the lines its groups lend beside it rather
-  # than parsed back out of the card they compose into; #vcard composes
-  # the served one from the three.
-  # Why each sits beside the card instead of in it, and why they are
-  # independent rather than two spellings of one fact, is
+  # with the birthday and the components beside it rather than parsed
+  # back out of the card they compose into. Why each sits beside the
+  # card instead of in it, and why they are independent rather than two
+  # spellings of one fact, is
   # docs/plans/2026-09-05-contact-takes-its-structure.md,
-  # docs/plans/2026-08-31-partial-birthdays.md, and
-  # docs/plans/2026-08-24-vcard-storage-and-groups.md. An unmodeled
-  # BDAY spelling stays the card's own: #properties shows it, and
-  # #birthday reads nil over it.
+  # docs/plans/2026-08-31-partial-birthdays.md, and that plan. An
+  # unmodeled BDAY spelling stays the card's own: #properties shows it,
+  # and #birthday reads nil over it.
   #
   # The etag hashes the composed card, so it changes exactly when what
   # the client downloads changes, and is derived here and stored
@@ -308,32 +308,26 @@ module ProTacts
   class Contact
     # @rbs @stored: VCard
     # @rbs @birthday: Birthday?
-    # @rbs @inherited: Array[Inherited]
+    # @rbs @addresses: Array[Address]
+    # @rbs @note: String?
+    # @rbs @lent: Array[Lent]
     # @rbs @vcard: VCard
     # @rbs @etag: String
-    # @rbs @lent_at: Hash[Integer, Group]
     # @rbs @own: Contact
 
     include ContactReadings
 
     # The structured shapes the accessors return: text value and types
-    # for TEL (RFC 2426 section 3.3.1) and EMAIL (section 3.3.2), and
-    # ADR's seven components (section 3.2.1: post office box, extended
-    # address, street, locality, region, postal code, country — nil
-    # where the card left the position blank or stopped short of it).
-    # A row's `label_line` is the `X-ABLabel` sharing its property
+    # for TEL (RFC 2426 section 3.3.1) and EMAIL (section 3.3.2). A
+    # row's `label_line` is the `X-ABLabel` sharing its property
     # group, a different fact from its types
     # (docs/plans/2026-09-18-phone-labels.md, "Reading"), carried as
     # the line so that a save removing the row removes its label with
     # it (docs/plans/2026-10-22-a-row-edits-its-label.md), every
-    # shape's `line` is the parsed line it was read from, the address
-    # a save names that row by
-    # (docs/plans/2026-09-05-web-card-editor.md), a repeatable row's
-    # `property` that line's reading, which #rows only builds a row
-    # from, so a save splicing it never meets a line that would not
-    # read, and an address's `lent_by` the group lending it, nil where
-    # the card's own (#lent_at) — a group lends no other row
-    # (db/migrations/004_groups.rb).
+    # shape's `line` the parsed line it was read from, the row a save
+    # names by its digest, and `property` that line's reading, which
+    # #rows only builds a row from, so a save splicing it never meets a
+    # line that would not read.
     # Data classes, whose members the inline syntax cannot read; the
     # signatures live in sig/pro_tacts/contact.rbs.
     # @rbs skip
@@ -349,18 +343,30 @@ module ProTacts
     # @rbs skip
     Handle = Data.define(:service, :value, :scheme, :line, :property)
     # @rbs skip
-    Note = Data.define(:value, :line)
-    # @rbs skip
     Photo = Data.define(:mime_type, :bytes)
 
-    # One line a group lends this contact, and the group that lends it,
-    # whole (Store#inheritance). Not its name, because two groups may
-    # share one, and a screen marking the line opens the one group that
-    # lent it (docs/DESIGN.md, "Relationships are navigable"). The
-    # position is the group_properties row the line came from, which a
-    # member's edit to it writes back to (EditedContact::GroupEdit).
-    # @rbs skip
-    Inherited = Data.define(:group, :position, :line)
+    # An address the entity holds: ADR's seven components (RFC 2426
+    # section 3.2.1 — a component the entity left blank is "", which
+    # reads as absent) and its label, the one word a reader shows
+    # (#label_of's reading — an X-ABLabel's text, or the types joined)
+    # in the one spelling that reading gives back (.canonical_label),
+    # nil where the address carries none. The component is the record:
+    # #address_lines renders it into a card and #take_addresses reads
+    # one back, so what moves between cards and components is the
+    # reading, never the bytes. `lent_by` is the group lending the row
+    # on a served contact, nil on the entity's own — provenance the
+    # screens mark a row with, not a fact of the address.
+    #
+    # Two members carry what the reading would otherwise drop when an
+    # ADR moves off a card. `parameters` are the line's own less the
+    # TYPE values the label stands for (#address_of), so `type=pref`,
+    # which Contacts adds to a line it edits, stays. `companions` are
+    # the `X-` lines sharing its property group besides the label, such
+    # as Apple's `item1.X-ABADR:us`, each held without its group, since
+    # the composition numbers a group of its own (#address_lines). Neither
+    # is part of what the address says: a submission's matching reads
+    # past both, because a client adds them on its own
+    # (EditedContact#unedited_address?).
     # @rbs skip
     Address = Data.define(
       :po_box,
@@ -370,12 +376,111 @@ module ProTacts
       :region,
       :postal_code,
       :country,
-      :types,
-      :label_line,
-      :line,
-      :property,
+      :label,
+      :parameters,
+      :companions,
       :lent_by,
     )
+
+    # Reopened rather than defined in the block above, for the reason
+    # VCard::Parser::Property is: the default lives here where Steep
+    # reads the signature.
+    class Address
+      #: (?label: String?, ?parameters: Array[[String, String]], ?companions: Array[String], ?lent_by: Group?, **untyped) -> void
+      def initialize(label: nil, parameters: [], companions: [], lent_by: nil, **)
+        label = Address.canonical_label(label)
+        super
+      end
+
+      #: () -> Array[String]
+      def self.label_words = Contact.typed_words("ADR")
+
+      # A label as the word it reads back as once #address_lines renders
+      # it and #take_addresses reads it again: type words as the types
+      # read (`Home,WORK` is `home, work`), Apple's Other unwrapped as
+      # #label_of unwraps it (`other` is `Other`), any other wrapping
+      # off, and a blank label nil. The constructor holds every address
+      # to it — a form's, a store row's, a card's — so one word has one
+      # spelling and a lent address served and put back matches itself
+      # (EditedContact#unedited_address?).
+      #: (String? label) -> String?
+      def self.canonical_label(label)
+        text = label.to_s.gsub(/\r\n?/, "\n").strip
+        # A reading unwraps once, so a label wrapped twice would read
+        # differently on each trip; the word that stays put is the one
+        # with no wrapping left.
+        loop do
+          unwrapped = VCard.unwrap(text).strip
+          break if unwrapped == text
+
+          text = unwrapped
+        end
+        types = Contact.label_types("ADR", text)
+        return types.empty? ? nil : types.map(&:downcase).uniq.join(", ") if types
+
+        text.casecmp?("other") ? VCard.unwrap(OTHER) : text
+      end
+
+      # The components as the screens show them — street, then
+      # everything after it — the shape the design's own address rows
+      # settled on, and one shape for a contact's card and a group's
+      # alike. Not `lines`: #address_lines is the card lines one renders
+      # into.
+      #: () -> Array[String]
+      def display_lines
+        [
+          [street, extended].compact.reject { it.empty? }.join(" "),
+          [locality, region, postal_code].compact.reject { it.empty? }.join(", "),
+          country,
+        ].compact.reject { it.empty? }
+      end
+
+      # Where an address row opens: Apple Maps, searched for the lines
+      # the row shows. The book syncs to Apple's clients, so on a phone
+      # or a Mac the link hands off to the Maps app, and anywhere else
+      # maps.apple.com is a web map — one URL rather than a guess at
+      # the device. The query is the displayed lines rather than the
+      # raw components, so the place searched is the place read; the
+      # post office box, which no screen shows, finds nothing on a map
+      # anyway.
+      #: () -> String
+      def map_url
+        "https://maps.apple.com/?" + URI.encode_www_form(address: display_lines.join(", "))
+      end
+
+      # The row's fields by form name: each component as the editor
+      # shows it, the po box excepted, no field editing it.
+      #: () -> Hash[String, String]
+      def fields
+        ADDRESS_COMPONENTS.to_h { |name|
+          pair = [name, public_send(name)] #: [String, String]
+          pair
+        }
+      end
+
+      # The text a search matches the address against: its fields, so
+      # the po box no screen shows finds nothing (ADDRESS_COMPONENTS),
+      # less the empty ones, so a key written before 018 still matches.
+      #: () -> String
+      def search_text = fields.values.reject(&:empty?).join(" ")
+
+      # What the address says: its seven components and its label. Not
+      # its parameters or companions, for EditedContact#unedited_address?'s
+      # reason, and not `lent_by`, which says where a row came from.
+      #: () -> Array[String?]
+      def says
+        [po_box, extended, street, locality, region, postal_code, country, label]
+      end
+    end
+
+    # What one group lends a contact: its addresses at their positions
+    # and its note, whole — the group's components read beside the
+    # membership that carries them (Store#lent_of). A group with
+    # nothing to lend does not appear.
+    # @rbs skip
+    Lent = Data.define(:group, :addresses, :note)
+    # @rbs skip
+    LentAddress = Data.define(:position, :address)
 
     # The property name a group's version marker composes under, and
     # every arrival sheds: the marker is composed like the lines it
@@ -384,10 +489,46 @@ module ProTacts
     # "The marker" and "Arrival").
     LENT_MARKER = "X-PT-LENT" #: String
 
+    # Reopened for Address's reason: a define block's self is not the
+    # constant's, so the methods could not live there.
+    class Lent
+      # The version of the rows this Lent holds: a SHA-256 over what
+      # the matching reads — what each address says (Address#says) in
+      # lending order, the group's label (it heads the note section a
+      # client reads back), and the note, a missing label hashed as
+      # empty. Over the readings and
+      # not the rendered lines, because rendering is per-member (an
+      # `item` label numbers past the member's own groups) and the
+      # version must name the same state from every member. NUL,
+      # which no card text can carry (VCard.text?), separates the
+      # fields unambiguously. Stored nowhere, the etag's own posture;
+      # moves when an input of the matching moves and nothing else
+      # (the plan, "The marker").
+      #: () -> String
+      def version
+        fields = addresses.flat_map { |row| row.address.says.map(&:to_s) }
+        rows = [*fields, group.label, note.to_s] #: Array[String]
+        Digest::SHA256.hexdigest(rows.join("\0"))
+      end
+
+      # The marker line composition writes for this Lent: the marker
+      # name, the group's label, and the version of its rows. The
+      # label rather than the id names the group — it is the word the
+      # card already carries, the note section's header, unique like a
+      # name (db/migrations/008_group_names.rb) and stable across a
+      # seed, where a minted id is not — and the value splits back on
+      # its last colon, a label being a person's words and the version
+      # hex.
+      #: () -> String
+      def marker_line
+        "#{Contact::LENT_MARKER}:#{group.label}:#{version}"
+      end
+    end
+
     # An ADR's editable components, in the order the value spells them
     # (RFC 2426 section 3.2.1). The post office box heads that value
-    # and is not among them — no screen shows one, and a save
-    # preserves its bytes rather than letting a form field near them —
+    # and is not among them — no screen shows one, and a save preserves
+    # its bytes rather than letting a form field near them —
     # so a component's position in the value is one past its index
     # here.
     ADDRESS_COMPONENTS = %w[extended street locality region postal_code country].freeze #: Array[String]
@@ -433,12 +574,36 @@ module ProTacts
     #: (String name) -> Array[String]
     def self.typed_words(name) = [*TYPE_WORDS.fetch(name).keys, "other"]
 
-    # A typed row — a phone, an email, an address — rewritten into the
-    # card under `value`, its value already in the line's spelling.
+    # An address as the lines a card carries it in, rendered through
+    # #labeled_lines: a label of type words whole as TYPE values, any
+    # other under an `item` group beside an X-ABLabel, and none as a
+    # bare line. The group is numbered past every group `card` already
+    # names (VCard#free_group), so a rendered label can never pair with
+    # a line the stored card carries — the numbering the composition
+    # owes a lent label (docs/plans/2026-10-25-contacts-on-entities.md,
+    # "Composition"). Composition calls this one address at a time over
+    # the card it has composed so far, so each label takes its own
+    # group. The address's parameters stay on its line, and its
+    # companions share the line's group, which an address with any
+    # takes whatever its label.
+    #: (VCard card, Address address) -> Array[String]
+    def self.address_lines(card, address)
+      value = [address.po_box, address.extended, address.street, address.locality,
+               address.region, address.postal_code, address.country].map { |component|
+        VCard.escape(component)
+      }.join(";")
+      group = card.free_group unless address.companions.empty?
+      property = VCard::Parser::Property.new(group:, name: "ADR", parameters: address.parameters, value: "")
+      lines = labeled_lines(card, property, [], value, address.label.to_s)
+      [*lines, *address.companions.map { "#{group}.#{it}" }]
+    end
+
+    # A typed row — a phone, an email — rewritten into the card under
+    # `value`, its value already in the line's spelling.
     # A label that is nil or says what the row read leaves the header
     # alone, byte for byte; any other takes off what the reader showed
     # and writes the new word (#labeled_lines).
-    #: (VCard card, Phone | Email | Address row, String value, String? label) -> VCard
+    #: (VCard card, Phone | Email row, String value, String? label) -> VCard
     def self.edited_row(card, row, value, label)
       if label.nil? || label == row.label.to_s.strip
         return card.substitute(row.line.digest, ["#{VCard.header_of(row.property)}#{value}"])
@@ -480,7 +645,7 @@ module ProTacts
     # `X-ABLabel` sharing its group, which would otherwise be left
     # naming nothing (docs/plans/2026-10-22-a-row-edits-its-label.md,
     # "Removing a row removes its label").
-    #: (VCard card, Phone | Email | Address row) -> VCard
+    #: (VCard card, Phone | Email row) -> VCard
     def self.removed_row(card, row)
       card = card.substitute(row.line.digest, [])
       label_line = row.label_line
@@ -498,11 +663,9 @@ module ProTacts
     #: (VCard card, VCard::Parser::Property property, Array[String] shown, String value, String label) -> Array[String]
     def self.labeled_lines(card, property, shown, value, label)
       kept = property.parameters.reject { |name, type| name.casecmp?("TYPE") && shown.include?(type.downcase) }
-      words = label.split(",").map(&:strip).reject(&:empty?)
-      none = {} #: Hash[String, String]
-      types = TYPE_WORDS.fetch(property.name.upcase, none)
-      if words.all? { types.key?(it.downcase) }
-        typed = words.map { ["TYPE", types.fetch(it.downcase)] } #: Array[[String, String]]
+      types = label_types(property.name, label)
+      if types
+        typed = types.map { ["TYPE", it] } #: Array[[String, String]]
         line = VCard::Parser::Property.new(group: property.group, name: property.name, parameters: [*kept, *typed], value:)
         return ["#{VCard.header_of(line)}#{value}"]
       end
@@ -513,39 +676,142 @@ module ProTacts
       ["#{VCard.header_of(line)}#{value}", "#{group}.X-ABLabel:#{text}"]
     end
 
-    # An address's value, components spliced from the form's fields:
-    # the raw components re-joined, or nil when the result is blank
-    # throughout (blank is absent, the reader's own rule for an ADR —
-    # the caller removes the line). A component that submits its
-    # current reading keeps its own bytes — the po box always, having
-    # no field, and any other the form left alone — where a moved one
-    # re-escapes from the form; the splice over still-escaped
-    # components is n_line's own rule (Admin::CardForm),
-    # unescape-then-re-escape not being byte-stable. A nil address is
-    # an added row: seven fresh positions, po box empty.
-    #: (Address? address, Hash[String, String] fields) -> String?
-    def self.address_value(address, fields)
-      components = address ? VCard.split_raw_components(address.property.value) : [""]
-      components << "" while components.length < 7
-      ADDRESS_COMPONENTS.each_with_index do |name, index|
-        position = index + 1
-        value = fields.fetch(name)
-        current = address && address.public_send(name).to_s.strip
-        components[position] = value == current ? components.fetch(position) : VCard.escape(value)
-      end
-      components.join(";") unless components.all?(&:empty?)
-    end
-
     private_class_method :labeled_lines
 
-    # Reopened rather than defined in the blocks above, for the reason
-    # VCard::Parser::Property is. Each row answers the editor the same
+    # The TYPE values a label goes into a `name` line as, in Contacts'
+    # spelling (#TYPE_WORDS), where every comma-separated word of it is
+    # a type word — none for a label of no words — and nil where it is
+    # a custom label. The one rule #labeled_lines renders by and
+    # Address.canonical_label reads it back by.
+    #: (String name, String label) -> Array[String]?
+    def self.label_types(name, label)
+      words = label.split(",").map(&:strip).reject(&:empty?)
+      none = {} #: Hash[String, String]
+      types = TYPE_WORDS.fetch(name.upcase, none)
+      words.map { types.fetch(it.downcase) } if words.all? { types.key?(it.downcase) }
+    end
+
+    # The card's ADRs as components, and the card without them — the
+    # reading half of #address_lines, and the one walk every arrival
+    # takes: a card a client submits (EditedContact), a card an import
+    # composes (#of_card), and the migration that moved every ADR off
+    # the stored bytes. Each address takes the `X-ABLabel` paired to
+    # its group with it, the pairing #label_of reads, and its companions
+    # (#companions_of), so no line is left naming one that moved, nor
+    # one moved naming a line that stayed; a label no address took stays
+    # in the card, naming a line of its own. An ADR that reads as no
+    # address at all — blank throughout, po box included — is left in
+    # the card as it lies: it holds nothing to move, and the bytes are
+    # served either way, the parser's own posture. A line that would
+    # not read stays for the same reason.
+    #: (VCard card) -> [Array[Address], VCard]
+    def self.take_addresses(card)
+      labels = card.lines.filter_map { |line|
+        property = line.property
+        next if property.nil? || !property.name.casecmp?("X-ABLABEL") || property.group.nil?
+
+        [property.group.downcase, line] #: [String, VCard::Parser::Line]
+      }.to_h
+      addresses = [] #: Array[Address]
+      taken = [] #: Array[VCard::Parser::Line]
+      card.lines.each do |line|
+        next unless line.names?("ADR")
+
+        property = line.property
+        next if property.nil?
+
+        label_line = property.group && labels[property.group.downcase]
+        companions = companions_of(line, card.lines).reject { |companion| taken.any? { it.equal?(companion) } }
+        address = address_of(property, label_line, companions.map { companion_text(it) })
+        next if address.nil?
+
+        addresses << address
+        taken << line
+        taken << label_line if label_line
+        taken.concat(companions)
+      end
+      [addresses, VCard.new(card.lines.reject { |line| taken.any? { it.equal?(line) } }.map(&:verbatim).join)]
+    end
+
+    # The lines riding with an ADR besides its label: the `X-` lines
+    # sharing its property group, none for an ungrouped line. `X-`
+    # only, so a line of a kind the model reads elsewhere is never
+    # carried off with an address a client happened to group it with.
+    #: (VCard::Parser::Line line, Array[VCard::Parser::Line] lines) -> Array[VCard::Parser::Line]
+    def self.companions_of(line, lines)
+      group = line.property&.group
+      return [] if group.nil?
+
+      lines.select { |other|
+        property = other.property
+        !other.equal?(line) && !property.nil? && property.group&.casecmp?(group) == true &&
+          property.name.upcase.start_with?("X-") && !property.name.casecmp?("X-ABLABEL")
+      }
+    end
+
+    # A companion as the component holds it: its line unfolded, without
+    # the group in front or the terminator behind. Unfolded, because a
+    # fold inside the group would leave the prefix undeleted and the
+    # line rendered under two groups (VCard::Parser::Line#content).
+    #: (VCard::Parser::Line line) -> String
+    def self.companion_text(line)
+      group = line.property&.group.to_s
+      line.content.delete_prefix("#{group}.")
+    end
+
+    # The card's NOTEs as the one note the model holds, and the card
+    # without them: several join at a blank line — foreign input's
+    # answer under the one-note invariant
+    # (docs/plans/2026-09-25-one-note-per-contact.md, "The invariant")
+    # — and a note that reads as no text, like one that would not
+    # read, stays in the card as it lies: it holds nothing to move,
+    # and the bytes are served either way.
+    #: (VCard card) -> [String?, VCard]
+    def self.take_note(card)
+      notes = card.lines.select { it.names?("NOTE") }
+      return [nil, card] if notes.empty?
+
+      texts = [] #: Array[String]
+      taken = [] #: Array[VCard::Parser::Line]
+      notes.each do |line|
+        property = line.property
+        next if property.nil?
+
+        text = property.text
+        next if text.empty?
+
+        texts << text
+        taken << line
+      end
+      note = texts.empty? ? nil : texts.join("\n\n")
+      [note, VCard.new(card.lines.reject { |line| taken.any? { it.equal?(line) } }.map(&:verbatim).join)]
+    end
+
+    # A card a PUT or an import arrived with, read as the contact it
+    # would store: its addresses and note taken off it,
+    # the rest its stored card. What a group lends plays no part — a
+    # contact being created has nothing lent, and a submitted card's
+    # lent lines are struck before this walks what is left
+    # (EditedContact). Its X-PT-LENT markers shed the same way
+    # (#LENT_MARKER's reason): composed like the lines they version,
+    # never stored.
+    #: (card: VCard, birthday: Birthday?, ?lent: Array[Lent]) -> Contact
+    def self.of_card(card:, birthday:, lent: [])
+      _, card = card.extract(LENT_MARKER)
+      addresses, stored = take_addresses(card)
+      note, stored = take_note(stored)
+      new(stored:, birthday:, addresses:, note:, lent:)
+    end
+
+    # The Phone, Email, and Handle classes answer the editor the same
     # three things — its label, its fields by form name, and itself
-    # rewritten into a card — and each class writes an added one, so
-    # the save walks every kind alike and the difference between
-    # them is where each writes its label
+    # rewritten into a card — and each writes an added one, so the
+    # save walks every kind alike; the difference between them is
+    # where each writes its label
     # (docs/plans/2026-10-22-a-row-edits-its-label.md, "The row writes
-    # its own label").
+    # its own label"). The address is not one of these: it is a
+    # component rather than a card line, and the editor writes it
+    # through Admin::CardForm.addresses.
     class Phone
       #: () -> Array[String]
       def self.label_words = Contact.typed_words("TEL")
@@ -591,68 +857,6 @@ module ProTacts
       #: (VCard card, String? label, Hash[String, String] fields) -> VCard
       def self.add(card, label, fields)
         Contact.added_value(card, "EMAIL", label, fields)
-      end
-    end
-
-    class Address
-      #: () -> Array[String]
-      def self.label_words = Contact.typed_words("ADR")
-
-      # The components as the screens show them — street, then
-      # everything after it — the shape the design's own address rows
-      # settled on, and one shape for a contact's card and a group's
-      # alike. Not `lines`: an address's `line` is the vCard line it
-      # was read from.
-      #: () -> Array[String]
-      def display_lines
-        [
-          [street, extended].compact.join(" "),
-          [locality, region, postal_code].compact.join(", "),
-          country,
-        ].compact.reject { it.empty? }
-      end
-
-      # Where an address row opens: Apple Maps, searched for the lines
-      # the row shows. The book syncs to Apple's clients, so on a phone
-      # or a Mac the link hands off to the Maps app, and anywhere else
-      # maps.apple.com is a web map — one URL rather than a guess at
-      # the device. The query is the displayed lines rather than the
-      # raw components, so the place searched is the place read; the
-      # post office box, which no screen shows, finds nothing on a map
-      # anyway.
-      #: () -> String
-      def map_url
-        "https://maps.apple.com/?" + URI.encode_www_form(address: display_lines.join(", "))
-      end
-
-      #: () -> Array[String]
-      def self.field_names = ADDRESS_COMPONENTS
-
-      #: () -> String?
-      def label = Contact.label_of(label_line, types)
-
-      #: () -> Hash[String, String]
-      def fields
-        ADDRESS_COMPONENTS.to_h {
-          field = [it, public_send(it).to_s] #: [String, String]
-          field
-        }
-      end
-
-      # Removal is the reader's own rule (Contact#address_of): a
-      # row blank throughout, po box included, removes the line, where a
-      # partially blanked one keeps it — partial blanks are legal empty
-      # components.
-      #: (VCard card, String? label, Hash[String, String] fields) -> VCard
-      def edit(card, label, fields)
-        value = Contact.address_value(self, fields)
-        value ? Contact.edited_row(card, self, value, label) : Contact.removed_row(card, self)
-      end
-
-      #: (VCard card, String? label, Hash[String, String] fields) -> VCard
-      def self.add(card, label, fields)
-        value = Contact.address_value(nil, fields)
-        value ? Contact.added_row(card, "ADR", value, label) : card
       end
     end
 
@@ -718,45 +922,29 @@ module ProTacts
       "#{VCard.header_of(property)}x-apple:#{VCard.escape(value)}"
     end
 
-    # The version of the lines one group lends: a SHA-256 over each
-    # line as the group stores it, in lending order, then the group's
-    # label, which heads the note section a client reads back. A group
-    # lends bare lines (db/migrations/004_groups.rb) that compose byte
-    # for byte into every member's card, so the stored lines are the
-    # state every member was sent. NUL, which no card text can carry
-    # (VCard.text?), separates them unambiguously. Stored nowhere, the
-    # etag's own posture; it moves when a line or the label moves and
-    # nothing else
-    # (docs/plans/2026-11-03-a-version-marker-guards-lent-lines.md,
-    # "The marker").
-    #: (Group group, Array[String] lines) -> String
-    def self.lent_version(group, lines)
-      Digest::SHA256.hexdigest([*lines, group.label].join("\0"))
-    end
-
     #: (VCard vcard) -> String
     def self.etag_for(vcard)
       %("#{Digest::SHA256.hexdigest(vcard.to_s)}")
     end
 
-    # A contact from a stored card, its birthday, and the content
-    # lines it inherits from its groups. Why `birthday:` and
-    # `inherited:` are required and carry no default, and why the card
-    # is `stored:` rather than `vcard:`, is
-    # docs/plans/2026-09-05-contact-takes-its-structure.md, "The
-    # contracts".
-    #: (stored: VCard, birthday: Birthday?, inherited: Array[Inherited]) -> void
-    def initialize(stored:, birthday:, inherited:)
+    # A contact from a stored card, a birthday, and the components
+    # the entity holds. Why `birthday:` and the rest are required and
+    # carry no default, and why the card is `stored:` rather than
+    # `vcard:`, is docs/plans/2026-09-05-contact-takes-its-structure.md,
+    # "The contracts".
+    #: (stored: VCard, birthday: Birthday?, addresses: Array[Address], note: String?, lent: Array[Lent]) -> void
+    def initialize(stored:, birthday:, addresses:, note:, lent:)
       @stored = stored
       @birthday = birthday
-      @inherited = inherited
+      @addresses = addresses
+      @note = note
+      @lent = lent
     end
 
-    # The stored card, without the birthday composed in — the editor's
-    # handle on the bytes it mutates (docs/plans/2026-09-05-web-card-editor.md).
-    # The readings answer from it; what a client downloads is #vcard,
-    # composed, and the stored one is what a surgical edit applies to,
-    # and what the store writes back after it.
+    # The stored card, without the addresses, the note, or the birthday
+    # composed in — the editor's handle on the bytes it mutates
+    # (docs/plans/2026-09-05-web-card-editor.md). The readings answer
+    # from it; what a client downloads is #vcard, composed.
     attr_reader :stored
 
     # The model held beside the card (see the class comment) — the
@@ -765,73 +953,74 @@ module ProTacts
     # #properties' job.
     attr_reader :birthday
 
-    # The lines this contact's groups lend it (Inherited), which a
-    # submitted card is measured against to tell a member's edit to a
-    # shared line from a line of its own (EditedContact).
-    attr_reader :inherited
+    # The addresses the entity holds, its own — the group's are
+    # #lent's. What a save writes (Admin::CardForm.addresses) and what
+    # the editor renders over (Contact#own).
+    attr_reader :addresses
 
-    # Each lending group and the version of the lines it lends this
-    # contact (Contact.lent_version), in the order the
-    # inheritance first names them.
-    #: () -> Array[[Group, String]]
-    def lent_versions
-      @inherited.group_by { it.group.id }.values.map { |rows|
-        group = rows.fetch(0).group
-        [group, Contact.lent_version(group, rows.map(&:line))] #: [Group, String]
-      }
-    end
+    # The note the entity holds, its own — the one note a contact is
+    # (docs/plans/2026-09-25-one-note-per-contact.md), the member's
+    # half of what #vcard composes.
+    attr_reader :note
 
-    # The marker lines composition writes, one per lending group: the
-    # marker name, the group's label, and the version of its lines.
-    # The label rather than the id names the group — it is the word
-    # the card already carries, the note section's header, unique like
-    # a name (db/migrations/008_group_names.rb) and stable across a
-    # seed, where a minted id is not — and the value splits back on its
-    # last colon, a label being a person's words and the version hex.
-    # Escaped as a text value, so a label's comma or semicolon reads
-    # back as the label (EditedContact#take_markers).
-    #: () -> Array[String]
-    def lent_markers
-      lent_versions.map { |group, version| "#{LENT_MARKER}:#{VCard.escape("#{group.label}:#{version}")}" }
-    end
+    # What the contact's groups lend it: each lending group, its
+    # addresses at their positions and its note — what a submitted card
+    # is measured against to tell a member's edit to a shared address
+    # or note from one of its own (EditedContact).
+    attr_reader :lent
 
-    # The card to serve: the stored one with the inherited lines, the
-    # birthday, and one version marker per lending group composed back
-    # in, in that order, each immediately before END:VCARD — stored +
-    # inherited + birthday, the card a client downloads. A lent NOTE is
-    # the one exception: it composes as a labeled section inside the
-    # member's single NOTE, not as a second line
-    # (docs/plans/2026-09-25-one-note-per-contact.md). The marker names
-    # the version of the group's lines the card was composed from, and
-    # a submission's deletions and edits of those lines are decided
-    # against it
+    # The card to serve: the stored one with the addresses — the
+    # entity's own first, then each group's in lending order — the one
+    # NOTE, the birthday, and one version marker per lending group
+    # composed in, each immediately before END:VCARD. A labeled
+    # address composes under an `item` group of its own
+    # (#address_lines), numbered past every group the stored card
+    # already uses, so a lent label can never pair with the member's
+    # own line. The NOTE is the member's own text and a labeled
+    # section per group that lends one
+    # (docs/plans/2026-09-25-one-note-per-contact.md). The marker
+    # names the version of the group's rows the card was composed
+    # from, and a submission's deletions and edits of those rows are
+    # decided against it
     # (docs/plans/2026-11-03-a-version-marker-guards-lent-lines.md).
-    # A birthday
-    # with no wire form, or none at all, and an empty inheritance leave
-    # their halves as they lie, and an empty inheritance is #insert's
-    # own no-op — the same card object — so a contact in no group serves
-    # exactly its stored bytes, etag included. Composed on first ask and
-    # memoized, and the etag's derivation deferred with it: a caller
-    # that reads neither — and the listing paths read neither — pays for
-    # no composition of its own.
+    # A birthday with no wire form, or none at all, and no addresses
+    # and no note leave their halves as they lie, and an empty insert
+    # is #insert's own no-op — the same card object — so a contact
+    # holding nothing serves exactly its stored bytes, etag included.
+    # Composed on first ask and memoized, and the etag's derivation
+    # deferred with it: a caller that reads neither — and the listing
+    # paths read neither — pays for no composition of its own.
     #: () -> VCard
     def vcard
       return @vcard if defined?(@vcard)
 
-      lent_notes, lent_lines = @inherited.partition { |row| note_row?(row.line) }
-      with_inherited = @stored.insert(lent_lines.map { it.line })
-      composed = composed_note(lent_notes)
-      with_note = composed ? with_inherited.replace("NOTE", [composed]) : with_inherited
+      composed = @stored
+      served_addresses.each { |address| composed = composed.insert(Contact.address_lines(composed, address)) }
+      note = composed_note
+      replaced = note ? composed.replace("NOTE", [note]) : composed
       line = @birthday&.to_line
-      inserted = lent_markers
+      inserted = @lent.map(&:marker_line) #: Array[String]
       inserted.unshift(line) if line
-      @vcard = with_note.insert(inserted)
+      @vcard = replaced.insert(inserted)
+    end
+
+    # Every address the contact serves, its own first and then each
+    # group's, each carrying the group that lends it on `lent_by` —
+    # what #vcard composes, and the read the contact's page and the
+    # search walk, over the
+    # components rather than the composed bytes, so a row and its
+    # provenance cannot drift apart.
+    #: () -> Array[Address]
+    def served_addresses
+      @addresses + @lent.flat_map { |lent|
+        lent.addresses.map { it.address.with(lent_by: lent.group) }
+      }
     end
 
     # The same contact with nothing its groups lend it: the editor's
     # subject, because a form rendered from the composed contact would
-    # save a group's value into the member's own card — the
-    # materialization the composition exists to avoid
+    # save a group's value into the member's own — the materialization
+    # the composition exists to avoid
     # (docs/plans/2026-08-24-vcard-storage-and-groups.md). The etag is
     # not this one's: a screen guarding a save still carries the
     # composed one, which is what a client downloads and what the
@@ -840,18 +1029,19 @@ module ProTacts
     def own
       return @own if defined?(@own)
 
-      @own = Contact.new(stored: @stored, birthday: @birthday, inherited: [])
+      @own = Contact.new(stored: @stored, birthday: @birthday, addresses: @addresses,
+                                note: @note, lent: [])
     end
 
     # The same contact over another card and birthday, still lent what
     # its groups lend it: what an import proposes this contact become
-    # (Import::Merge), composed the way the stored one is so that the
-    # editor rendered over it carries the etag its save will recompute.
-    # A proposal with no id: StoredContact keeps its id, and only the
-    # store makes one of those.
-    #: (stored: VCard, birthday: Birthday?) -> Contact
-    def with(stored:, birthday:)
-      Contact.new(stored:, birthday:, inherited: @inherited)
+    # (Import::Merge), the card and the components the proposal holds
+    # — the card's own ADRs and NOTE have joined the entity's, the way
+    # a save writes them. An entity-less proposal: StoredContact keeps
+    # its ids, and only the store makes one of those.
+    #: (stored: VCard, birthday: Birthday?, addresses: Array[Address], note: String?) -> Contact
+    def with(stored:, birthday:, addresses:, note:)
+      Contact.new(stored:, birthday:, addresses:, note:, lent: @lent)
     end
 
     #: () -> String
@@ -965,9 +1155,12 @@ module ProTacts
     end
 
     # The substrate the typed accessors sit on, and the read for what
-    # none of them models. The version marker is not among them: it is
-    # the server's own punctuation, not a fact about the contact, and
-    # no screen or import must read it as one.
+    # none of them models — over the *composed* card, what a client
+    # downloads: the composed ADRs are here, which is how an import's
+    # held? sees the addresses the entity already holds (Import::Merge).
+    # The version marker is not, and sheds here: it is the server's
+    # own punctuation, not a fact about the contact, and no screen or
+    # import must read it as one.
     #: () -> Array[VCard::Parser::Property]
     def properties = vcard.properties.reject { it.name.casecmp?(LENT_MARKER) == true }
 
@@ -984,141 +1177,55 @@ module ProTacts
       Birthday.from_property(property)&.to_s || property.value
     end
 
-    # The served card's addresses, the member's own and what its
-    # groups lend alike, each told the group lending it (#lent_at).
-    #: () -> Array[Address]
-    def addresses
-      labels = label_lines
-      served_rows("ADR") { |property, line, lent_by|
-        address_of(property, label_line: label_line_of(property, labels), line:, lent_by:)
-      }
-    end
-
-    # The card's NOTEs (RFC 2426 section 3.6.2), in text form. On the
-    # stored card this is at most one — the one-note invariant
-    # (docs/plans/2026-09-25-one-note-per-contact.md) — and on the
-    # composed card it is exactly one wherever a group lends a note,
-    # the member's own and every lent one joined into a single value
-    # that #vcard builds. The reader stays a plural because the
-    # composed card is bytes like any other: a card a client sent
-    # before the invariant, or one this server did not compose, says
-    # whatever its lines say.
-    #: () -> Array[Note]
-    def notes
-      served_rows("NOTE") { |property, line|
-        value = text_of(property)
-        Note.new(value:, line:) if value
-      }
-    end
-
     private
-
-    # Which of the composed card's lines the groups lend, keyed by where
-    # each sits in #vcard's parse: #vcard appends what the groups lend
-    # after the stored card's own lines, so a walk that spends the
-    # stored card's copies first leaves every lent line to pair with the
-    # inherited row composition placed there. A member whose own card
-    # spells a line exactly as its group lends — an address already on
-    # the card when its holder joined — reads as the member's own first
-    # and the group's second; a match on bytes would name the group over
-    # both copies. Keyed by position rather than by the Line itself
-    # because a Line is a value: the two copies a card holds of one line
-    # hash alike, and only where each sits tells them apart. A NOTE is
-    # never matched: a lent one composes as a section of the member's
-    # single NOTE, so a screen marking one reads the inheritance
-    # directly.
-    #: () -> Hash[Integer, Group]
-    def lent_at
-      return @lent_at if defined?(@lent_at)
-
-      rows = @inherited.reject { note_row?(it.line) } #: Array[Inherited]
-      # Nothing lent outside a note is nothing to place, and the walk
-      # below copies every line of both cards to find that out.
-      return @lent_at = {} if rows.empty?
-
-      remaining = @stored.lines.map { it.verbatim.chomp }.tally
-      @lent_at = {} #: Hash[Integer, Group]
-      vcard.lines.each_with_index do |served, index|
-        next if served.names?("NOTE")
-
-        bytes = served.verbatim.chomp
-        count = remaining[bytes] || 0
-        if count.positive?
-          remaining[bytes] = count - 1
-        elsif (row = rows.shift)
-          @lent_at[index] = row.group
-        end
-      end
-      @lent_at
-    end
-
-    # A lent line's text. Every write that stores one reads it first
-    # (#composed_note's reason), so one that will not read raises
-    # rather than being skipped as though the group lent nothing.
-    #: (Inherited row) -> String
-    def self.lent_text(row)
-      property = VCard.new(row.line).lines.fetch(0).property
-      raise "group #{row.group.id} lends a line that will not read" if property.nil?
-
-      property.text
-    end
-
-    # Whether a lent line is a NOTE, read off its bytes the way
-    # EditedContact reads a property name off them: the group schema
-    # admits no `item1.` prefix to strip (db/migrations/004_groups.rb).
-    #: (String line) -> bool
-    def note_row?(line)
-      line[/\A[^;:]*/].to_s.casecmp?("NOTE") == true
-    end
 
     # The one NOTE the served card carries, as a content line: the
     # member's own text and the lent notes as sections, written
     # through NoteSections and escaped the way the editors write a
-    # text value, with no terminator so it takes the one of the line it
-    # replaces and an LF card stays one (VCard#replace). Nil where nothing is lent — a member whose groups
-    # hold no note serves its own NOTE's bytes as they lie, whatever
-    # they say, the editor's whole safety.
-    #
-    # A member holds at most one NOTE: migration 012 joined the
-    # stored ones and Store#assert_one_note refuses a write of two. A
-    # lent line that will not read is a broken assumption too, every
-    # write the schema and EditedContact#shareable? gate reading it
-    # first, so it raises (Contact.lent_text).
-    #: (Array[Inherited] rows) -> String?
-    def composed_note(rows)
-      return if rows.empty?
+    # text value, with no terminator so it takes the one of the line
+    # it lands beside. Nil where the entity holds no note and nothing
+    # is lent — nothing to compose. A stored card may still carry a
+    # NOTE line that would not read (#take_note's reason for leaving
+    # it); the replace below takes it with it, so the served card
+    # carries the one NOTE wherever the model holds one at all — the
+    # invariant's own bargain (docs/plans/2026-09-25-one-note-per-
+    # contact.md, "The invariant").
+    #: () -> String?
+    def composed_note
+      sections = @lent.filter_map { |lent|
+        lent.note && NoteSections::Section.new(label: lent.group.label, text: lent.note)
+      }
+      member = @note.to_s
+      return if member.empty? && sections.empty?
 
-      sections = rows.map { NoteSections::Section.new(label: it.group.label, text: Contact.lent_text(it)) }
-      member = @stored.property("NOTE")&.text.to_s
       "NOTE:#{VCard.escape(NoteSections.join(member, sections))}"
     end
 
-    # ContactReadings#rows over the served card rather than the stored
-    # one, each row told which group lends its line — the provenance a
-    # screen marks a row with, carried by position rather than read
-    # back off the bytes (#lent_at's reason).
-    #: [T] (String name) { (VCard::Parser::Property, VCard::Parser::Line, Group?) -> T? } -> Array[T]
-    def served_rows(name)
-      vcard.lines.each.with_index.filter_map { |line, index|
-        next unless line.names?(name)
+    # An ADR as the component the entity holds, or nil where the value
+    # reads as no address at all — blank throughout, the reader's own
+    # rule for an ADR (Admin::CardForm's blank-equals-absent). The
+    # components read unescaped, the value's reading rather than its
+    # bytes; the label is #label_of's reading of the line, so a
+    # component round-trips through #address_lines keeping what it
+    # says and not how it was spelled. Every parameter but the types
+    # the label stands for stays, the way #labeled_lines keeps what a
+    # relabel did not render; where an X-ABLabel wins, the types it
+    # outranks go with it, Contacts showing the label alone.
+    #: (VCard::Parser::Property property, VCard::Parser::Line? label_line, ?Array[String] companions) -> Address?
+    def self.address_of(property, label_line, companions = [])
+      components = property.components
+      return if components.all?(&:empty?)
 
-        property = line.property
-        yield(property, line, lent_at[index]) unless property.nil?
-      }
-    end
-
-    # ADR's components, with a value that is blank throughout reading
-    # as no address at all. Carries the line it was read from and its
-    # reading, the other provenance-carrying shapes' own address for a
-    # save.
-    #: (VCard::Parser::Property property, label_line: VCard::Parser::Line?, line: VCard::Parser::Line, lent_by: Group?) -> Address?
-    def address_of(property, label_line:, line:, lent_by:)
-      components = components_of(property)
-      return if components.none?
-
-      po_box, extended, street, locality, region, postal_code, country = components
-      Address.new(po_box:, extended:, street:, locality:, region:, postal_code:, country:, types: property.types, label_line:, line:,
-                  property:, lent_by:)
+      components << "" while components.length < 7
+      types = property.types
+      Address.new(
+        po_box: components.fetch(0), extended: components.fetch(1), street: components.fetch(2),
+        locality: components.fetch(3), region: components.fetch(4), postal_code: components.fetch(5),
+        country: components.fetch(6),
+        label: label_of(label_line, types),
+        parameters: property.parameters.reject { |name, value| name.casecmp?("TYPE") && types.include?(value.downcase) },
+        companions:,
+      )
     end
   end
 end
