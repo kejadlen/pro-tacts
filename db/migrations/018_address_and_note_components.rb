@@ -62,7 +62,12 @@ require "pro_tacts/vcard"
 
 Sequel.migration do
   up do
+    # An address has an id of its own, so that something can name it
+    # across the writes that rewrite its entity's list
+    # (docs/plans/2026-12-05-address-ids.md). AUTOINCREMENT, so that a
+    # deleted address's id is never handed to another.
     create_table(:addresses, strict: true) do
+      primary_key :id
       foreign_key :entity_id, :entities, type: String, text: true, null: false, on_delete: :cascade
       Integer :position, null: false
       String :po_box, text: true, null: false
@@ -75,7 +80,7 @@ Sequel.migration do
       String :label, text: true
       String :parameters, text: true, null: false
       String :companions, text: true, null: false
-      primary_key [:entity_id, :position]
+      unique [:entity_id, :position]
     end
 
     create_table(:notes, strict: true) do
@@ -146,15 +151,8 @@ Sequel.migration do
       card = ProTacts::VCard.new(lines.map { "#{it}\r\n" }.join)
       addresses, = ProTacts::Contact.take_addresses(card)
       note, = ProTacts::Contact.take_note(card)
-      unless addresses.empty? && note.nil?
-        # Built for the label and the components, which are all the
-        # composition reads of a lender.
-        group = ProTacts::Group.new(id:, name: row.fetch(:name), label: label_of.(id), addresses:, note:, members: [])
-        positioned = addresses.map.with_index { |address, position| ProTacts::Contact::LentAddress.new(position:, address:) }
-        lending[id] = ProTacts::Contact::Lent.new(group:, addresses: positioned, note:)
-      end
-      addresses.each.with_index do |address, position|
-        self[:addresses].insert(
+      stored = addresses.each.with_index.map do |address, position|
+        row_id = self[:addresses].insert(
           entity_id: id,
           position:,
           po_box: address.po_box,
@@ -168,8 +166,15 @@ Sequel.migration do
           parameters: address.parameters.to_json,
           companions: address.companions.to_json,
         )
+        ProTacts::Contact::StoredAddress.new(id: row_id, address:)
       end
       self[:notes].insert(entity_id: id, text: note) if note
+      next if addresses.empty? && note.nil?
+
+      # Built for the label and the components, which are all the
+      # composition reads of a lender.
+      group = ProTacts::Group.new(id:, name: row.fetch(:name), label: label_of.(id), addresses:, note:, members: [])
+      lending[id] = ProTacts::Contact::Lent.new(group:, addresses: stored, note:)
     end
     drop_table(:group_properties)
 

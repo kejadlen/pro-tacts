@@ -1,4 +1,4 @@
-# Contact::Phone, ::Email, ::Handle, ::Photo, ::Address, ::LentAddress,
+# Contact::Phone, ::Email, ::Handle, ::Photo, ::Address, ::StoredAddress,
 # and ::Lent are Data classes, whose members the inline parser cannot read: Data.define
 # leaves them no constant super class. Each is marked `@rbs skip` in
 # contact.rb and signed here; Contact itself is a plain class and
@@ -64,19 +64,19 @@ module ProTacts
       def with: (?po_box: String, ?extended: String, ?street: String, ?locality: String, ?region: String, ?postal_code: String, ?country: String, ?label: String?, ?parameters: Array[[String, String]], ?companions: Array[String], ?lent_by: Group?) -> instance
     end
 
-    class LentAddress
-      attr_reader position: Integer
+    class StoredAddress
+      attr_reader id: Integer
       attr_reader address: Address
 
-      def self.new: (position: Integer, address: Address) -> instance
+      def self.new: (id: Integer, address: Address) -> instance
     end
 
     class Lent
       attr_reader group: Group
-      attr_reader addresses: Array[LentAddress]
+      attr_reader addresses: Array[StoredAddress]
       attr_reader note: String?
 
-      def self.new: (group: Group, addresses: Array[LentAddress], note: String?) -> instance
+      def self.new: (group: Group, addresses: Array[StoredAddress], note: String?) -> instance
     end
   end
 end
