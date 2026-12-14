@@ -32,7 +32,7 @@ module ProTacts
     # @rbs @decomposed: Decomposed
 
     # What one classified address asks of the group it came from: the
-    # row position to write, and the address that replaces it — or nil
+    # id of the row to write, and the address that replaces it — or nil
     # to remove the row, which is what a member's deletion of a shared
     # address means (docs/plans/2026-09-09-group-edits-propagate.md,
     # "The open question, decided"). A label is part of the address, so
@@ -41,11 +41,11 @@ module ProTacts
     # (docs/plans/2026-10-25-contacts-on-entities.md, "Matching what
     # comes back").
     # @rbs skip
-    AddressEdit = Data.define(:group_id, :position, :address)
+    AddressEdit = Data.define(:group_id, :id, :address)
 
     # What the submitted note asks of one lending group: the text to
     # write, or nil to remove the group's note — the note's row being
-    # one, no position to name it by.
+    # one, no id to name it by.
     # @rbs skip
     NoteEdit = Data.define(:group_id, :text)
 
@@ -274,7 +274,7 @@ module ProTacts
     #: (VCard vcard, Set[String] stale) -> [VCard, Array[AddressEdit]]
     def subtract_lent_addresses(vcard, stale)
       lent = (@before&.lent || []).flat_map { |row|
-        row.addresses.map { |address| [row.group, address] } #: [Group, Contact::LentAddress]
+        row.addresses.map { |address| [row.group, address] } #: [Group, Contact::StoredAddress]
       }
       return [vcard, []] if lent.empty?
 
@@ -296,7 +296,7 @@ module ProTacts
         candidates = pool.select { it.names?("ADR") && !it.property.nil? }
         case candidates.length
         when 0
-          edits << AddressEdit.new(group_id: group.id, position: row.position, address: nil)
+          edits << AddressEdit.new(group_id: group.id, id: row.id, address: nil)
         when 1
           line = candidates.fetch(0)
           property = line.property
@@ -305,7 +305,7 @@ module ProTacts
           # parameters and companions stay the group's, a client
           # adding its own `pref` to a line it rewrote.
           address = read&.with(parameters: row.address.parameters, companions: row.address.companions)
-          edits << AddressEdit.new(group_id: group.id, position: row.position, address:)
+          edits << AddressEdit.new(group_id: group.id, id: row.id, address:)
           taken.concat(strike_address(pool, line))
         else
           ambiguous += 1

@@ -1,7 +1,7 @@
-# Change, GroupChange, RecentContact, UpcomingBirthday, GroupChoice, and
-# Snapshot are Data classes, whose members the inline parser cannot read
-# (see sig/pro_tacts/contact.rbs). Store itself is an ordinary class and
-# its types are inline in store.rb.
+# Change, GroupChange, RecentContact, UpcomingBirthday, GroupChoice,
+# and Snapshot are Data classes, whose members the inline parser
+# cannot read (see sig/pro_tacts/contact.rbs). Store itself is an
+# ordinary class and its types are inline in store.rb.
 module ProTacts
   class Store
     class Change
@@ -51,13 +51,14 @@ module ProTacts
     class Snapshot
       attr_reader cards: Hash[String, String]
       attr_reader birthdays: Hash[String, Birthday]
-      attr_reader addresses: Hash[String, Array[Contact::Address]]
+      attr_reader addresses: Hash[String, Array[Contact::StoredAddress]]
       attr_reader notes: Hash[String, String]
       attr_reader groups: Array[Group]
+      attr_reader group_addresses: Hash[String, Array[Contact::StoredAddress]]
       attr_reader group_photos: Hash[String, Contact::Photo]
       attr_reader books: Hash[String, String]
 
-      def self.new: (cards: Hash[String, String], birthdays: Hash[String, Birthday], addresses: Hash[String, Array[Contact::Address]], notes: Hash[String, String], groups: Array[Group], group_photos: Hash[String, Contact::Photo], books: Hash[String, String]) -> instance
+      def self.new: (cards: Hash[String, String], birthdays: Hash[String, Birthday], addresses: Hash[String, Array[Contact::StoredAddress]], notes: Hash[String, String], groups: Array[Group], group_addresses: Hash[String, Array[Contact::StoredAddress]], group_photos: Hash[String, Contact::Photo], books: Hash[String, String]) -> instance
     end
   end
 end

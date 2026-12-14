@@ -47,12 +47,14 @@ module Db
       # A photo beside its group's YAML, named by the type its bytes
       # sniffed to, so the dump opens as the picture it is. The
       # components as the group holds them, not the lines a card
-      # composes — the dump holds what the store cannot rebuild.
+      # composes — the dump holds what the store cannot rebuild. The
+      # addresses are the snapshot's, which carry their ids, rather than
+      # the Group's, which carry none.
       photos = snapshot.group_photos.to_h { |id, photo| ["#{id}.#{photo.mime_type.delete_prefix("image/")}", photo.bytes] }
       dump_directory(groups, snapshot.groups.to_h { |group|
         ["#{group.id}.yml", YAML.dump({
           "name" => group.name,
-          "addresses" => group.addresses.map { address_fields(it) },
+          "addresses" => snapshot.group_addresses.fetch(group.id, []).map { address_fields(it) },
           "note" => group.note,
           "members" => group.members,
         }.compact)]
@@ -70,10 +72,14 @@ module Db
     def groups = @dump / "groups"
 
     # An address as the dump writes it, a card's and a group's alike:
-    # what the row holds, leaving out a label, parameters, or companions
-    # it has none of.
-    def address_fields(address)
-      {"po_box" => address.po_box, "extended" => address.extended, "street" => address.street,
+    # what the row holds, id first, leaving out a label, parameters, or
+    # companions it has none of. The id is what a link to the address
+    # names (docs/plans/2026-12-05-address-ids.md), so a dump without
+    # it could not put a link back.
+    def address_fields(stored)
+      address = stored.address
+      {"id" => stored.id,
+       "po_box" => address.po_box, "extended" => address.extended, "street" => address.street,
        "locality" => address.locality, "region" => address.region, "postal_code" => address.postal_code,
        "country" => address.country, "label" => address.label,
        "parameters" => address.parameters, "companions" => address.companions}

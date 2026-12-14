@@ -220,7 +220,7 @@ class ImportMergeTest < Minitest::Test
   def lent_by_household(address)
     ProTacts::Contact::Lent.new(
       group: HOUSEHOLD,
-      addresses: [ProTacts::Contact::LentAddress.new(position: 0, address:)],
+      addresses: [ProTacts::Contact::StoredAddress.new(id: 1, address:)],
       note: nil,
     )
   end
