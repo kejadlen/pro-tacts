@@ -6,10 +6,10 @@ module ProTacts
   class EditedContact
     class AddressEdit
       attr_reader group_id: String
-      attr_reader position: Integer
+      attr_reader id: Integer
       attr_reader address: Contact::Address?
 
-      def self.new: (group_id: String, position: Integer, address: Contact::Address?) -> instance
+      def self.new: (group_id: String, id: Integer, address: Contact::Address?) -> instance
     end
 
     class NoteEdit

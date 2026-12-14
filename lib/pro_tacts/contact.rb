@@ -471,16 +471,26 @@ module ProTacts
       def says
         [po_box, extended, street, locality, region, postal_code, country, label]
       end
+
+      # Whether `other` says what this address says. Shares `says` with
+      # Lent#version, so the guard cannot compare more than it versions.
+      #: (Address other) -> bool
+      def reads_as?(other) = says == other.says
     end
 
-    # What one group lends a contact: its addresses at their positions
-    # and its note, whole — the group's components read beside the
-    # membership that carries them (Store#lent_of). A group with
+    # An address beside the id its row goes by, which the Address
+    # itself does not carry: the id is the store's, and two addresses
+    # that say the same thing are equal whichever rows hold them
+    # (docs/plans/2026-12-05-address-ids.md).
+    # @rbs skip
+    StoredAddress = Data.define(:id, :address)
+
+    # What one group lends a contact: its addresses with their ids, in
+    # order, and its note, whole — the group's components read beside
+    # the membership that carries them (Store#lent_of). A group with
     # nothing to lend does not appear.
     # @rbs skip
     Lent = Data.define(:group, :addresses, :note)
-    # @rbs skip
-    LentAddress = Data.define(:position, :address)
 
     # The property name a group's version marker composes under, and
     # every arrival sheds: the marker is composed like the lines it
@@ -493,10 +503,10 @@ module ProTacts
     # constant's, so the methods could not live there.
     class Lent
       # The version of the rows this Lent holds: a SHA-256 over what
-      # the matching reads — what each address says (Address#says) in
-      # lending order, the group's label (it heads the note section a
-      # client reads back), and the note, a missing label hashed as
-      # empty. Over the readings and
+      # the matching reads — what each address says (Address#says,
+      # which reads_as? compares too) in lending order, the group's
+      # label (it heads the note section a client reads back), and the
+      # note, a missing label hashed as empty. Over the readings and
       # not the rendered lines, because rendering is per-member (an
       # `item` label numbers past the member's own groups) and the
       # version must name the same state from every member. NUL,

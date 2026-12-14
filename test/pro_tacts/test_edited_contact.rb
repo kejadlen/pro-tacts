@@ -35,7 +35,7 @@ class EditedContactTest < Minitest::Test
   )
   LENT = [ProTacts::Contact::Lent.new(
     group: HOUSEHOLD,
-    addresses: [ProTacts::Contact::LentAddress.new(position: 0, address: HOUSEHOLD_ADDRESS)],
+    addresses: [ProTacts::Contact::StoredAddress.new(id: 1, address: HOUSEHOLD_ADDRESS)],
     note: nil,
   )].freeze
 
@@ -71,7 +71,7 @@ class EditedContactTest < Minitest::Test
     ProTacts::EditedContact.new(ProTacts::VCard.new(bytes), before:).decomposed
   end
 
-  def address_edit(address) = ProTacts::EditedContact::AddressEdit.new(group_id: "kkkk", position: 0, address:)
+  def address_edit(address) = ProTacts::EditedContact::AddressEdit.new(group_id: "kkkk", id: 1, address:)
 
   ## The birthday
 
@@ -581,8 +581,8 @@ class EditedContactTest < Minitest::Test
       lent_addresses = tc.draw(arrays(addresses, max_size: 3))
       household = ProTacts::Contact::Lent.new(
         group: HOUSEHOLD.with(addresses: lent_addresses),
-        addresses: lent_addresses.each_with_index.map { |address, position|
-          ProTacts::Contact::LentAddress.new(position:, address:)
+        addresses: lent_addresses.each_with_index.map { |address, index|
+          ProTacts::Contact::StoredAddress.new(id: index + 1, address:)
         },
         note: nil,
       )

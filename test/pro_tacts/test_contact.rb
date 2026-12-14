@@ -52,8 +52,8 @@ class ContactTest < Minitest::Test
   def lending(group: GROUP, addresses: [], note: nil)
     ProTacts::Contact::Lent.new(
       group:,
-      addresses: addresses.each_with_index.map { |address, position|
-        ProTacts::Contact::LentAddress.new(position:, address:)
+      addresses: addresses.each_with_index.map { |address, index|
+        ProTacts::Contact::StoredAddress.new(id: index + 1, address:)
       },
       note:,
     )
