@@ -45,7 +45,7 @@ module ProTacts
       def initialize(contacts:, login:, notice: nil)
         @login = login
         @notice = notice
-        # The order the show screen's list reads (Contact#<=>),
+        # The order the show screen's list reads (StoredContact#<=>),
         # which is the order the book is browsed in everywhere else.
         @contacts = contacts.sort
         # The ticked are never capped (GroupFilter.capped).

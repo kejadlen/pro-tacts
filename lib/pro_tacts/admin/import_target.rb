@@ -17,12 +17,12 @@ module ProTacts
     # as `into`, the contact the save updates; none is a new contact.
     class ImportTarget < Phlex::HTML
       # @rbs @row: String
-      # @rbs @matches: Array[::ProTacts::Contact]
-      # @rbs @into: ::ProTacts::Contact?
+      # @rbs @matches: Array[::ProTacts::StoredContact]
+      # @rbs @into: ::ProTacts::StoredContact?
 
       # `row` is the row's own screen, `matches` the contacts it looks
       # like, and `into` the one this screen is updating, if any.
-      #: (row: String, matches: Array[::ProTacts::Contact], into: ::ProTacts::Contact?) -> void
+      #: (row: String, matches: Array[::ProTacts::StoredContact], into: ::ProTacts::StoredContact?) -> void
       def initialize(row:, matches:, into:)
         @row = row
         @matches = matches

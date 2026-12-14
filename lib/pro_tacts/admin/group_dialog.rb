@@ -34,7 +34,7 @@ module ProTacts
       ID = "edit-groups" #: String
       FORM = "edit-groups-form" #: String
 
-      # @rbs @contact: Contact
+      # @rbs @contact: StoredContact
       # @rbs @groups: Array[Store::GroupChoice]
       # @rbs @joined: Array[String]
       # @rbs @capped: Array[String]
@@ -49,7 +49,7 @@ module ProTacts
       # screen already holds (Store#groups_of) and so does not read a
       # second time. `joined` is also what the cap spares: those are
       # the boxes this is opened to untick.
-      #: (contact: Contact, groups: Array[Store::GroupChoice], joined: Array[String], ?land: String?) -> void
+      #: (contact: StoredContact, groups: Array[Store::GroupChoice], joined: Array[String], ?land: String?) -> void
       def initialize(contact:, groups:, joined:, land: nil)
         @contact = contact
         @groups = groups.sort

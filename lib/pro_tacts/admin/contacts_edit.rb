@@ -106,14 +106,20 @@ module ProTacts
       # going because it is not there yet. One editor rather than a
       # second one for imports, because a field the two disagreed
       # about is a field an import writes and an edit cannot undo.
-      # Defaulted to the contact's own, so the ordinary edit says
-      # nothing about any of it.
-      #: (contact: Contact, login: String, ?notice: String?, ?action: String?, ?back: [String, String]?, ?aside: Phlex::HTML?, ?fields: Phlex::HTML?, ?lead: Phlex::HTML?, ?sidebar: Phlex::HTML?, ?save: String?) -> void
-      def initialize(contact:, login:, notice: nil, action: nil, back: nil, aside: nil, fields: nil,
+      #
+      # The subject is a Contact — the editor renders a card,
+      # and an import's preview is a card no entity stands behind —
+      # which is why `action:` is the caller's to name: the form's
+      # destination is the one thing a card cannot know about itself,
+      # and an entity-less preview has no page of its own to default
+      # to (docs/plans/2026-10-25-contacts-on-entities.md, "The
+      # types").
+      #: (contact: Contact, login: String, action: String, ?notice: String?, ?back: [String, String]?, ?aside: Phlex::HTML?, ?fields: Phlex::HTML?, ?lead: Phlex::HTML?, ?sidebar: Phlex::HTML?, ?save: String?) -> void
+      def initialize(contact:, login:, action:, notice: nil, back: nil, aside: nil, fields: nil,
                      lead: nil, sidebar: nil, save: nil)
         @contact = contact
         @login = login
-        @action = action || "/contacts/#{contact.id}"
+        @action = action
         @back = back
         @aside = aside
         @fields = fields
@@ -139,7 +145,7 @@ module ProTacts
         # Wide only when something is beside the editor: the reading
         # width a single column wants is still what one card gets
         # (admin.css).
-        render Layout.new(title: "Edit #{@contact.name || @contact.id}", login: @login,
+        render Layout.new(title: "Edit #{@contact.name_label || 'a card'}", login: @login,
                           wide: !@aside.nil? || !@sidebar.nil?, notice: @notice) do
           # The editor's Alpine scope, wrapping the record and the add
           # dialog both: the dialog names a type and the form grows a

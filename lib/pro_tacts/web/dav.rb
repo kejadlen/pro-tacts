@@ -316,17 +316,17 @@ module ProTacts
     #
     # The requester's book and nothing else: every route under /dav serves
     # that collection (docs/plans/2026-09-12-per-user-books.md).
-    #: () -> Array[Contact]
+    #: () -> Array[StoredContact]
     def contacts
       @contacts ||= store.contacts(book.to_a)
     end
 
     # The members of the requester's book among these ids, keyed by id:
     # a report naming a few cards reads those and not the whole book.
-    #: (Array[String] ids) -> Hash[String, Contact]
+    #: (Array[String] ids) -> Hash[String, StoredContact]
     def members(ids)
       store.contacts(ids.select { book.include?(it) }).to_h {
-        [it.id, it] #: [String, Contact]
+        [it.id, it] #: [String, StoredContact]
       }
     end
 
@@ -338,7 +338,7 @@ module ProTacts
     # One member of the requester's book, or nil for a card outside it
     # as for one that does not exist: neither is a member of this
     # collection.
-    #: (String id) -> Contact?
+    #: (String id) -> StoredContact?
     def member(id)
       store.contact(id) if book.include?(id)
     end
@@ -350,7 +350,7 @@ module ProTacts
     #: (String filename) -> String?
     def member_id(filename)
       id = filename.delete_suffix(".vcf")
-      id if id.match?(Contact::ID_FORMAT)
+      id if id.match?(StoredContact::ID_FORMAT)
     end
 
     #: () -> String
@@ -422,7 +422,7 @@ module ProTacts
       # CARDDAV:no-uid-conflict: the submitted UID must not belong to a
       # different resource, and a mapped URI must not be overwritten by
       # a card carrying a different UID. Here the id is the card's UID
-      # (see Contact), so both clauses come down to: the card carries a
+      # (see StoredContact), so both clauses come down to: the card carries a
       # UID naming the resource being written, and no other card claims
       # it. The href in the body is the SHOULD that section attaches to
       # the first clause — report where the UID already lives.
@@ -575,7 +575,7 @@ module ProTacts
     # question both conditionals ask, each reading the answer its own
     # way — If-Match passes on a match (RFC 7232 section 3.1) and
     # If-None-Match fails on one (section 3.2).
-    #: (String header, Contact? existing) -> bool
+    #: (String header, StoredContact? existing) -> bool
     def etag_matches?(header, existing)
       return !existing.nil? if header.strip == "*"
 
@@ -599,14 +599,14 @@ module ProTacts
     end
 
     # DAV:getetag (RFC 4918 section 15.6).
-    #: (DavXml::DAV d, Contact contact) -> void
+    #: (DavXml::DAV d, StoredContact contact) -> void
     def etag_response(d, contact)
       d.found(contact_href(contact.id)) do
         d.getetag contact.etag
       end
     end
 
-    #: (DavXml::DAV d, DavXml::CardDAV card, Contact contact) -> void
+    #: (DavXml::DAV d, DavXml::CardDAV card, StoredContact contact) -> void
     def card_response(d, card, contact)
       d.found(contact_href(contact.id)) do
         d.getetag contact.etag

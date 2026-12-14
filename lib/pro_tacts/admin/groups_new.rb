@@ -9,9 +9,9 @@ module ProTacts
     # never made, and with nothing yet to toggle against it sends no
     # `was`.
     class GroupsNew < MemberPicker
-      # @rbs @contact: Contact
+      # @rbs @contact: StoredContact
 
-      #: (contact: Contact, contacts: Array[ListedContact], login: String, ?notice: String?) -> void
+      #: (contact: StoredContact, contacts: Array[ListedContact], login: String, ?notice: String?) -> void
       def initialize(contact:, contacts:, login:, notice: nil)
         @contact = contact
         super(contacts:, login:, notice:)

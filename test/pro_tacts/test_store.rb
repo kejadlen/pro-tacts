@@ -676,7 +676,7 @@ class StoreTest < Minitest::Test
   # client's sync token would point at a history that never happened.
   #
   # Refusing a bad id does not test this, however it is named:
-  # Contact's constructor raises before the transaction opens, so
+  # StoredContact's constructor raises before the transaction opens, so
   # nothing was ever attempted.
   def test_a_write_that_fails_at_the_log_leaves_no_card
     Dir.mktmpdir do |dir|
@@ -1409,7 +1409,7 @@ class StoreTest < Minitest::Test
 
   # A tag lists only a group's first few, the contact's read taking
   # them off the sort keys and the whole list's off the listing it
-  # sorted: the two agree with each other and with Contact#<=> — a
+  # sorted: the two agree with each other and with StoredContact#<=> — a
   # family name first, FN for a card with no N, the id behind both —
   # and every member is still counted.
   def test_a_group_read_for_a_tag_lists_its_first_few_in_a_lists_order
