@@ -8,10 +8,10 @@ module ProTacts
   # name beside an avatar.
   #
   # It holds the card's id and the index's Contact: one over the
-  # indexed rows written back out with the PHOTO left out, and what the
-  # card's groups lend it. Its readings are the card's own, through
-  # ContactReadings and Identified, the modules StoredContact reads
-  # through, so a row and the contact's page cannot disagree about a
+  # indexed rows written back out with the PHOTO left out, and the
+  # components the store holds. Its readings are the card's own,
+  # through ContactReadings and Identified, the modules StoredContact
+  # reads through, so a row and the contact's page cannot disagree about a
   # name, a phone, or a label. That card is not the stored one: its
   # bytes, its etag, and its picture describe nothing a client is
   # served, so this answers none of them, and nothing that writes or
@@ -47,10 +47,13 @@ module ProTacts
     def birthday_label = @contact.birthday_label
 
     #: () -> Array[Contact::Address]
-    def addresses = @contact.addresses
+    def served_addresses = @contact.served_addresses
 
-    #: () -> Array[Contact::Note]
-    def notes = @contact.notes
+    #: () -> String?
+    def note = @contact.note
+
+    #: () -> Array[Contact::Lent]
+    def lent = @contact.lent
 
     #: () -> bool
     def photo? = @photo

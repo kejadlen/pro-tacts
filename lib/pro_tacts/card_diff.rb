@@ -44,9 +44,9 @@ module ProTacts
     end
 
     # The same write over an array of logical lines rather than a
-    # card — a group's own (Store#set_group_lines), which are stored
-    # as the unit this diffs, with no terminator to shed and no fold
-    # to unfold. The cards' path is #between's; this one exists so
+    # card — a group's composed lines (Group#composed_lines), which
+    # are already the unit this diffs, with no terminator to shed and
+    # no fold to unfold. The cards' path is #between's; this one exists so
     # the group log's detail is the same multiset difference by the
     # same code rather than a second spelling of it.
     #: (Array[String] before, Array[String] after) -> CardDiff
