@@ -33,7 +33,7 @@ module Sequel
   def self.desc: (Symbol name) -> untyped
 
   # A SQL function call: `coalesce` over a group's name and its id, in
-  # the read that lends an unnamed group's lines under something.
+  # the read that gives an unnamed group something to be called.
   def self.function: (Symbol name, *untyped arguments) -> untyped
 
   # A string bound as a BLOB rather than TEXT: a group photo's bytes.
@@ -97,6 +97,9 @@ module Sequel
     def select: (*untyped columns) -> Dataset
     def select_append: (*untyped columns) -> Dataset
     def limit: (Integer count) -> Dataset
+    # Both datasets' rows as one, duplicates dropped (Store#lent_by_card's
+    # lending groups).
+    def union: (Dataset other) -> Dataset
     # A dataset as a subquery under a name, for a column computed in
     # another dataset's select (Store#group_choices' member count).
     def as: (Symbol name) -> untyped

@@ -6,6 +6,7 @@
 # search_keys: filled through the app's own ListedContact#sort_key, since
 # what it must agree with is the order a list sorts in. A group lends
 # no name, so the stored card alone decides it.
+require "pro_tacts/contact"
 require "pro_tacts/listed_contact"
 require "pro_tacts/vcard"
 
@@ -20,8 +21,9 @@ Sequel.migration do
 
     self[:cards].order(:id).each do |row|
       id = row.fetch(:id)
-      contact = ProTacts::Contact.new(stored: ProTacts::VCard.new(row.fetch(:vcard)), birthday: nil, inherited: [])
-      self[:sort_keys].insert(card_id: id, sort_key: ProTacts::ListedContact.new(id:, contact:, photo: false).sort_key)
+      contact = ProTacts::ListedContact.new(id:, contact: ProTacts::Contact.new(stored: ProTacts::VCard.new(row.fetch(:vcard)),
+                                      birthday: nil, addresses: [], note: nil, lent: []), photo: false)
+      self[:sort_keys].insert(card_id: id, sort_key: contact.sort_key)
     end
   end
 
