@@ -8,7 +8,7 @@ require "pro_tacts/admin/search"
 require "pro_tacts/birthday"
 require "pro_tacts/card_diff"
 require "pro_tacts/change_id"
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/edited_contact"
 require "pro_tacts/group"
 require "pro_tacts/listed_contact"
@@ -37,7 +37,7 @@ module ProTacts
   # is an index derived from the cards, and #rebuild_index will make
   # it again from nothing.
   #
-  # Every Contact this store hands out is composed, never the stored
+  # Every StoredContact this store hands out is composed, never the stored
   # card alone: a birthday and the lines a contact inherits from its
   # groups are both subtracted out of a card on the way in
   # (EditedContact), and Contact composes them back in on read — so
@@ -227,7 +227,7 @@ module ProTacts
     # listing does not depend on what SQLite feels like returning. The
     # ids narrow the read itself, so a book or a multiget composes no
     # card it will not serve.
-    #: (?Array[String]? ids) -> Array[Contact]
+    #: (?Array[String]? ids) -> Array[StoredContact]
     def contacts(ids = nil)
       birthdays = birthdays_by_id
       inherited = inherited_by_id
@@ -334,7 +334,7 @@ module ProTacts
     # no row too, which here is the ordinary answer for an href nobody
     # has — the 404 path — so that one is caught and turned back into
     # nil.
-    #: (String id) -> Contact?
+    #: (String id) -> StoredContact?
     def contact(id)
       contact!(id)
     rescue Sequel::NoMatchingRow
@@ -359,10 +359,10 @@ module ProTacts
     end
 
     # #groups_of with each group's first few members listed, for a
-    # contact's tags: the `first` of them in Contact#<=>'s order, read
+    # contact's tags: the `first` of them in StoredContact#<=>'s order, read
     # off the sort keys (#reindex), so the tag for `sync:*` lists five
     # contacts rather than the whole book to take five from. The order
-    # agrees with a list's because the keys are Contact#sort_key and
+    # agrees with a list's because the keys are StoredContact#sort_key and
     # SQLite compares text bytewise, as Ruby does, with the id behind
     # it for a tie.
     #: (String id, first: Integer) -> Array[ListedGroup]
@@ -411,7 +411,7 @@ module ProTacts
     # #rename logs every member for the clients syncing it. A name
     # another login's book goes by raises on the unique index, and `*`
     # is refused before the transaction, #put's reason for building a
-    # Contact outside one.
+    # StoredContact outside one.
     #: (String login, String? name) -> void
     def name_book(login, name)
       name = name.to_s.strip
@@ -463,7 +463,7 @@ module ProTacts
     # created on first use
     # (docs/plans/2026-09-15-client-creates-join-everyone.md). A
     # put over a card that exists joins nothing.
-    #: (String id, VCard vcard, ?client: bool) -> Contact
+    #: (String id, VCard vcard, ?client: bool) -> StoredContact
     def put(id, vcard, client: false)
       # The contact this write replaces, read once for the two that want
       # it: the edit, which reads the submission against it, and the
@@ -472,7 +472,7 @@ module ProTacts
       stored, birthday, edits = EditedContact.new(vcard, before:).decomposed
       assert_one_note(stored)
 
-      # The Contact this returns is the composed one — the lent lines
+      # The StoredContact this returns is the composed one — the lent lines
       # put back, read off membership as it stands at this write — and
       # the logged etag is its hash, so a client's token describes the
       # card it downloads. Membership cannot move during a put, so the
@@ -483,7 +483,7 @@ module ProTacts
       # and a refusal from inside a transaction reaches the caller
       # wearing Sequel's own error class. Composition is lazy, so the
       # one the fan-out throws away below cost nothing to make.
-      contact = Contact.new(id:, stored:, birthday:, inherited:)
+      contact = StoredContact.new(id:, stored:, birthday:, inherited:)
       @database.transaction do
         # The groups move first, so that everything composed below is
         # the card this write leaves behind: the etag the change log
@@ -492,7 +492,7 @@ module ProTacts
         # read of every other member either side of them.
         unless edits.empty?
           fan_out(member_ids(edits.map(&:group_id).uniq), except: id) { apply_group_edits(edits) }
-          contact = Contact.new(id:, stored:, birthday:, inherited: inherited_of(id))
+          contact = StoredContact.new(id:, stored:, birthday:, inherited: inherited_of(id))
         end
         upsert_card(contact.id, stored)
         # After the card, which the membership names by foreign key, and
@@ -501,7 +501,7 @@ module ProTacts
         # in the book, so the join writes none of its own.
         if client && before.nil?
           group_members.insert(group_id: everyone_group_id, card_id: contact.id)
-          contact = Contact.new(id:, stored:, birthday:, inherited: inherited_of(contact.id))
+          contact = StoredContact.new(id:, stored:, birthday:, inherited: inherited_of(contact.id))
         end
         write_birthday(contact.id, birthday)
         record(
@@ -524,11 +524,11 @@ module ProTacts
     # than its bytes, for #put's reason: the editor spliced one to
     # make this save, and re-reading its bytes here would walk them
     # again to reach what the caller already had.
-    #: (String id, VCard vcard, birthday: Birthday?) -> Contact
+    #: (String id, VCard vcard, birthday: Birthday?) -> StoredContact
     def save_edit(id, vcard, birthday:)
       before = contact(id)
       assert_one_note(vcard)
-      contact = Contact.new(id:, stored: vcard, birthday:, inherited: inherited_of(id))
+      contact = StoredContact.new(id:, stored: vcard, birthday:, inherited: inherited_of(id))
       @database.transaction do
         upsert_card(contact.id, vcard)
         write_birthday(contact.id, birthday)
@@ -1117,7 +1117,7 @@ module ProTacts
     def fan_out(cards, except: nil, moved: [])
       ids = cards - [except].compact
       before = ids.to_h {
-        [it, contact!(it)] #: [String, Contact]
+        [it, contact!(it)] #: [String, StoredContact]
       }
       yield
       ids.each do |id|
@@ -1217,7 +1217,7 @@ module ProTacts
     # group_members row names a card by foreign key, so a missing row
     # under #fan_out is the corruption `sole` exists to raise on, and
     # #reid is handed an id its caller says exists.
-    #: (String id) -> Contact
+    #: (String id) -> StoredContact
     def contact!(id)
       contact_from(cards.where(id:).sole, birthday_of(id), inherited_of(id))
     end
@@ -1264,9 +1264,9 @@ module ProTacts
       Sequel::Migrator.run(@database, MIGRATIONS.to_s)
     end
 
-    #: (Hash[Symbol, untyped] row, Birthday? birthday, Array[Contact::Inherited] inherited) -> Contact
+    #: (Hash[Symbol, untyped] row, Birthday? birthday, Array[Contact::Inherited] inherited) -> StoredContact
     def contact_from(row, birthday, inherited)
-      Contact.new(
+      StoredContact.new(
         id: row.fetch(:id).to_s,
         stored: VCard.new(row.fetch(:vcard).to_s),
         birthday:,

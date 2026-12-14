@@ -2,7 +2,7 @@ require_relative "../../test_helper"
 
 require "hegel"
 
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/import/merge"
 
 # An arriving card folded into a contact the book already has
@@ -42,7 +42,7 @@ class ImportMergeTest < Minitest::Test
   CARD
 
   def jane(card = STORED, birthday: nil)
-    ProTacts::Contact.new(id: "jane", stored: ProTacts::VCard.new(card), birthday:, inherited: [])
+    ProTacts::StoredContact.new(id: "jane", stored: ProTacts::VCard.new(card), birthday:, inherited: [])
   end
 
   def merge(into = jane, arriving = ARRIVING) = Merge.new(into, ProTacts::VCard.new(arriving))

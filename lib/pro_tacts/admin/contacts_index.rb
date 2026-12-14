@@ -7,7 +7,7 @@ module ProTacts
   module Admin
     # GET /contacts — every contact in one list, sorted by last name:
     # the one screen that browses the whole contact set (docs/DESIGN.md,
-    # "The core idea"), in Contact#<=>'s order. Rows carry the
+    # "The core idea"), in StoredContact#<=>'s order. Rows carry the
     # label the dashboard's rows do (Contact#name_label) and the
     # contact's groups as chips under it.
     #

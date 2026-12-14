@@ -7,7 +7,7 @@
 module ProTacts
   module Admin
     class ContactsShow
-      def self.call: (contact: Contact, login: String, groups: Array[ListedGroup], related: Array[ListedContact], all_groups: Array[Store::GroupChoice], changes: Array[Store::Change], ?notice: String?) -> String
+      def self.call: (contact: StoredContact, login: String, groups: Array[ListedGroup], related: Array[ListedContact], all_groups: Array[Store::GroupChoice], changes: Array[Store::Change], ?notice: String?) -> String
     end
 
     # `aside` is a Phlex component, which has no type here: phlex
@@ -60,7 +60,7 @@ module ProTacts
     end
 
     class GroupsNew
-      def self.call: (contact: Contact, contacts: Array[ListedContact], login: String, ?notice: String?) -> String
+      def self.call: (contact: StoredContact, contacts: Array[ListedContact], login: String, ?notice: String?) -> String
     end
 
     class DeviceSetup
@@ -82,7 +82,7 @@ module ProTacts
     end
 
     class ImportTarget
-      def self.new: (row: String, matches: Array[Contact | ListedContact], into: Contact?) -> instance
+      def self.new: (row: String, matches: Array[StoredContact | ListedContact], into: StoredContact?) -> instance
     end
 
     class ImportSidebar
@@ -90,7 +90,7 @@ module ProTacts
     end
 
     class ImportSaved
-      def self.call: (contact: Contact, login: String, groups: Array[ListedGroup], all_groups: Array[Store::GroupChoice], aside: untyped, sidebar: untyped, edit: String, land: String, ?notice: String?) -> String
+      def self.call: (contact: StoredContact, login: String, groups: Array[ListedGroup], all_groups: Array[Store::GroupChoice], aside: untyped, sidebar: untyped, edit: String, land: String, ?notice: String?) -> String
     end
 
     # Its name_label is the import's list rows' (Web#import_row), and

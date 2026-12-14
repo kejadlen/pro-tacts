@@ -30,7 +30,7 @@ module ProTacts
       # by now (Web#import_picker). `everyone` is whether to join
       # `sync:*`, which may not exist yet to have an id, resolved here
       # like a name (the plan's "Writing them in").
-      #: (Store store, VCard card, ?joins: Array[String], ?named: Array[String], ?everyone: bool) -> Contact
+      #: (Store store, VCard card, ?joins: Array[String], ?named: Array[String], ?everyone: bool) -> StoredContact
       def self.call(store, card, joins: [], named: [], everyone: true)
         new(store).call(card, joins, named, everyone)
       end
@@ -44,7 +44,7 @@ module ProTacts
       # The card, written as a contact: then its groups, the order a
       # create writes them in — the put makes the contact, and the
       # memberships that follow put it somewhere to be found.
-      #: (VCard card, Array[String] chosen, Array[String] named, bool everyone) -> Contact
+      #: (VCard card, Array[String] chosen, Array[String] named, bool everyone) -> StoredContact
       def call(card, chosen, named, everyone)
         id = ChangeId.mint(ChangeId::CONTACT_LENGTH)
         # `client: false`, though this is a create: everyone's book is
@@ -78,12 +78,12 @@ module ProTacts
       # groups dialog moves them: `joins` and `leaves` are what the
       # boxes beside it changed, `named` the groups they asked to be
       # made.
-      #: (Store store, String id, VCard card, birthday: Birthday?, ?joins: Array[String], ?leaves: Array[String], ?named: Array[String]) -> Contact
+      #: (Store store, String id, VCard card, birthday: Birthday?, ?joins: Array[String], ?leaves: Array[String], ?named: Array[String]) -> StoredContact
       def self.update(store, id, card, birthday:, joins: [], leaves: [], named: [])
         new(store).update(id, card, birthday, joins, leaves, named)
       end
 
-      #: (String id, VCard card, Birthday? birthday, Array[String] chosen, Array[String] leaving, Array[String] named) -> Contact
+      #: (String id, VCard card, Birthday? birthday, Array[String] chosen, Array[String] leaving, Array[String] named) -> StoredContact
       def update(id, card, birthday, chosen, leaving, named)
         @store.save_edit(id, card, birthday:)
 

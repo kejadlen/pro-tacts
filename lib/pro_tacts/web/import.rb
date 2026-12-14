@@ -264,9 +264,9 @@ module ProTacts
     # them — a toggle has to show the side it is on, and a contact
     # edited since it was offered can have stopped looking like the
     # card.
-    #: (String upload, Integer index, Array[ListedContact] matches, Contact? target) -> Admin::ImportTarget?
+    #: (String upload, Integer index, Array[ListedContact] matches, StoredContact? target) -> Admin::ImportTarget?
     def import_target(upload, index, matches, target)
-      offered = matches #: Array[Contact | ListedContact]
+      offered = matches #: Array[StoredContact | ListedContact]
       offered = [target, *matches] if target && matches.none? { it.id == target.id }
       return nil if offered.empty?
 
@@ -281,7 +281,7 @@ module ProTacts
     # refusal is re-rendering, and none passed means the stored one;
     # a row with nothing stored is already its editor, so its edit
     # goes back to the row screen.
-    #: (untyped r, String upload, Integer index, ?contact: Contact?, ?notice: String?) -> untyped
+    #: (untyped r, String upload, Integer index, ?contact: StoredContact?, ?notice: String?) -> untyped
     def edit_card_screen(r, upload, index, contact: nil, notice: nil)
       rows = Import::Staged.rows(upload)
       return expired_screen if rows.nil?
@@ -317,7 +317,7 @@ module ProTacts
     # less any spelling a sync group
     # (docs/plans/2026-09-25-importing-from-monica.md, "Tags are
     # groups").
-    #: (String group, Array[String]? joined, Array[String]? named, ?member: Contact?, ?tags: Array[String]) -> Admin::ImportGroups
+    #: (String group, Array[String]? joined, Array[String]? named, ?member: StoredContact?, ?tags: Array[String]) -> Admin::ImportGroups
     def import_picker(group, joined, named, member: nil, tags: [])
       choices = store.group_choices
       lot = choices.find { it.name == group }
@@ -489,7 +489,7 @@ module ProTacts
     # noted as saved, and the walk on from it. `saved` is the rows
     # saved before this one, and `rows` the walk's list with this
     # row's save staged among them.
-    #: (untyped r, String upload, Integer index, Contact written, Hash[String, String] saved, Array[Import::Staged::Row] rows) -> untyped
+    #: (untyped r, String upload, Integer index, StoredContact written, Hash[String, String] saved, Array[Import::Staged::Row] rows) -> untyped
     def walk_on(r, upload, index, written, saved, rows)
       Import::Staged.record(upload, index.to_s, written.id)
 

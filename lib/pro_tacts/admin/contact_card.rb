@@ -30,11 +30,11 @@ module ProTacts
     # being RecordCard's, and its groups row carries no "new", whose
     # save lands on the group it made rather than back on the walk.
     class ContactCard < Phlex::HTML
-      # @rbs @contact: Contact
+      # @rbs @contact: StoredContact
       # @rbs @groups: Array[ListedGroup]
       # @rbs @walk: bool
 
-      #: (contact: Contact, groups: Array[ListedGroup], ?walk: bool) -> void
+      #: (contact: StoredContact, groups: Array[ListedGroup], ?walk: bool) -> void
       def initialize(contact:, groups:, walk: false)
         @contact = contact
         @groups = groups

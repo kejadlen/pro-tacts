@@ -4,7 +4,7 @@ require_relative "../photo_card"
 require "base64"
 require "digest"
 
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/vcard"
 
 class ContactTest < Minitest::Test
@@ -31,7 +31,7 @@ class ContactTest < Minitest::Test
 
   def contact(bytes = CARD, id: "aiden", birthday: nil, inherited: [], group: GROUP)
     lent = inherited.each_with_index.map { |line, position| ProTacts::Contact::Inherited.new(group:, position:, line:) }
-    ProTacts::Contact.new(id:, stored: ProTacts::VCard.new(bytes), birthday:, inherited: lent)
+    ProTacts::StoredContact.new(id:, stored: ProTacts::VCard.new(bytes), birthday:, inherited: lent)
   end
 
   # The decode's refusal reports (see #photo); the transport this pins
@@ -563,7 +563,7 @@ class ContactTest < Minitest::Test
       ProTacts::Contact::Inherited.new(group: GROUP, position: 1, line: "NOTE:Gate code 1854."),
       ProTacts::Contact::Inherited.new(group: other, position: 0, line: "NOTE:Sunday mornings."),
     ]
-    contact = ProTacts::Contact.new(id: "aiden", stored: ProTacts::VCard.new(CARD), birthday: nil, inherited: lent)
+    contact = ProTacts::StoredContact.new(id: "aiden", stored: ProTacts::VCard.new(CARD), birthday: nil, inherited: lent)
 
     assert_equal(
       [

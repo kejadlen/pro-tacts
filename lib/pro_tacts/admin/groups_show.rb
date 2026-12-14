@@ -15,7 +15,7 @@ module ProTacts
     # type-and-value grid, and an attribute with no data gets no row.
     # The members are what a group is, so they are a list rather than a
     # row: /contacts' rows, narrowed to this group and in its order
-    # (Contact#<=>). Under them the group's history, the change
+    # (StoredContact#<=>). Under them the group's history, the change
     # log the contact page renders in this page's own shape. The cards
     # that log names (.moved) come in beside the members, because a
     # join or a leave is read by the name of who moved, and one who
