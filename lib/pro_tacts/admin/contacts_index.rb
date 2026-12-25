@@ -7,7 +7,7 @@ module ProTacts
   module Admin
     # GET /contacts — every contact in one list, sorted by last name:
     # the one screen that browses the whole contact set (docs/DESIGN.md,
-    # "The core idea"), in StoredContact#<=>'s order. Rows carry the
+    # "The core idea"), in ListedContact#<=>'s order. Rows carry the
     # label the dashboard's rows do (Contact#name_label) and the
     # contact's groups as chips under it.
     #
@@ -58,7 +58,7 @@ module ProTacts
 
       private
 
-      # The rows cut at each first letter of Contact#sort_key, the way
+      # The rows cut at each first letter of ListedContact#sort_key, the way
       # a phone's contacts list is: a contact files under the letter
       # it sorts by, so one with no family name files under its FN's.
       # An accent files with its base letter, whose rows it follows,

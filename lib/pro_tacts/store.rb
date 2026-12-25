@@ -359,10 +359,10 @@ module ProTacts
     end
 
     # #groups_of with each group's first few members listed, for a
-    # contact's tags: the `first` of them in StoredContact#<=>'s order, read
+    # contact's tags: the `first` of them in ListedContact#<=>'s order, read
     # off the sort keys (#reindex), so the tag for `sync:*` lists five
     # contacts rather than the whole book to take five from. The order
-    # agrees with a list's because the keys are StoredContact#sort_key and
+    # agrees with a list's because the keys are ListedContact#sort_key and
     # SQLite compares text bytewise, as Ruby does, with the id behind
     # it for a tie.
     #: (String id, first: Integer) -> Array[ListedGroup]
@@ -1252,7 +1252,7 @@ module ProTacts
       end
       contact = Contact.new(id:, stored: vcard, birthday: nil, inherited: [])
       search_keys.insert(card_id: id, key: Admin::Search.key(contact).to_json)
-      sort_keys.insert(card_id: id, sort_key: contact.sort_key)
+      sort_keys.insert(card_id: id, sort_key: ListedContact.new(contact, photo: false).sort_key)
     end
 
     # Applies whatever migrations the database has not seen. On one it is

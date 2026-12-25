@@ -4,6 +4,7 @@ require_relative "../photo_card"
 require "base64"
 require "digest"
 
+require "pro_tacts/listed_contact"
 require "pro_tacts/stored_contact"
 require "pro_tacts/vcard"
 
@@ -401,17 +402,19 @@ class ContactTest < Minitest::Test
   end
 
   def test_initials_fall_back_to_the_id_when_there_is_no_name_at_all
-    bare = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:zz9\r\nEND:VCARD\r\n"
+    bare = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:zz9\r\nEND:VCARD\r\n", id: "znorth")
 
-    assert_equal "Z", contact(bare, id: "znorth").initials
+    assert_equal "", bare.initials
+    assert_equal "Z", ProTacts::ListedContact.new(bare, photo: false).initials
   end
 
   # A blank FN is no name — empty values read as absent (see
   # Contact) — so initials fall back to the id like any nameless card.
   def test_initials_of_a_blank_name_fall_back_to_the_id
-    blank = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:\r\nUID:b\r\nEND:VCARD\r\n"
+    blank = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:\r\nUID:b\r\nEND:VCARD\r\n")
 
-    assert_equal "A", contact(blank).initials
+    assert_equal "", blank.initials
+    assert_equal "A", ProTacts::ListedContact.new(blank, photo: false).initials
   end
 
   # N with only one of given/family present (a mononym, or a card that

@@ -38,18 +38,26 @@ module ProTacts
     #: () -> String?
     def nickname = @contact.nickname
 
+    # A card with no name at all lists under its id, here and nowhere
+    # else: a list is where a nameless card still needs a row.
     #: () -> String
-    def name_label = @contact.name_label
+    def name_label = @contact.name_label || id
 
     #: () -> String
-    def initials = @contact.initials
+    def initials
+      letters = @contact.initials
+      letters.empty? ? id[0].to_s.upcase : letters
+    end
 
     # Kept, since a sort asks at every comparison; nothing writes
     # through a listed contact to change it.
     #: () -> String
-    def sort_key = @sort_key ||= @contact.sort_key
+    def sort_key
+      @sort_key ||= @contact.sort_key.then { it.empty? ? id.downcase : it }
+    end
 
-    #: (Contact | ListedContact other) -> Integer?
+    # Not Comparable, for Group#<=>'s reason.
+    #: (ListedContact other) -> Integer?
     def <=>(other)
       [sort_key, id] <=> [other.sort_key, other.id]
     end

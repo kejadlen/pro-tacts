@@ -742,12 +742,13 @@ module ProTacts
     # carries a NICKNAME — the formal name, the one someone is
     # known by kept beside it — and the plain name otherwise. The
     # card holds the two facts independently, and the detail card shows
-    # them apart, the nickname under the name.
-    #: () -> String
+    # them apart, the nickname under the name. Nil over a card with no
+    # name at all: the id a listing falls back to is ListedContact's.
+    #: () -> String?
     def name_label
       return "#{name} (#{nickname})" if nickname && name
 
-      nickname || name || id
+      nickname || name
     end
 
     # A contact's initials. N's given and family names (RFC 2426
@@ -756,14 +757,14 @@ module ProTacts
     # carries no N (an organization's own entry, say, with a name but
     # no person to split in two), to one first letter of FN rather
     # than a guess at where a first/last split would fall in free
-    # text, and of the id when the card carries no name at all.
+    # text, and empty when the card carries no name at all.
     #: () -> String
     def initials
       family, given = name_components || []
       letters = [given, family].filter_map { it[0] if it }
       return letters.join.upcase unless letters.empty?
 
-      (name || id).to_s.strip[0].to_s.upcase
+      name.to_s.strip[0].to_s.upcase
     end
 
     # The birthday, for display: the model's, including the shapes no
@@ -781,19 +782,13 @@ module ProTacts
 
     # The order a contact lists under: N's family name (RFC 2426
     # section 3.1.2), falling back the way #initials does
-    # — FN for a card with no N, the id for a card with no name at all
+    # — FN for a card with no N, empty for a card with no name at all
     # — and case-insensitive, so the card's spelling of a family name
     # does not move it.
     #: () -> String
     def sort_key
       family, = name_components || []
-      (family || name || id).to_s.downcase
-    end
-
-    # Not Comparable, for Group#<=>'s reason.
-    #: (Contact | ListedContact other) -> Integer?
-    def <=>(other)
-      [sort_key, id] <=> [other.sort_key, other.id]
+      (family || name).to_s.downcase
     end
 
     # ORG's value (RFC 2426 section 3.5.5), in text form — the whole

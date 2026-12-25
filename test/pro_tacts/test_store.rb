@@ -1409,7 +1409,7 @@ class StoreTest < Minitest::Test
 
   # A tag lists only a group's first few, the contact's read taking
   # them off the sort keys and the whole list's off the listing it
-  # sorted: the two agree with each other and with StoredContact#<=> — a
+  # sorted: the two agree with each other and with ListedContact#<=> — a
   # family name first, FN for a card with no N, the id behind both —
   # and every member is still counted.
   def test_a_group_read_for_a_tag_lists_its_first_few_in_a_lists_order
