@@ -557,7 +557,7 @@ module ProTacts
       bdays, rest = card.extract("BDAY")
       property = bdays.fetch(0).property if bdays.length == 1
       birthday = property && Birthday.from_property(property)
-      Contact.new(id: index.to_s, stored: birthday ? rest : card, birthday:, inherited: [])
+      Contact.new(stored: birthday ? rest : card, birthday:, inherited: [])
     end
 
     #: (Contact contact) -> bool

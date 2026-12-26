@@ -9,15 +9,24 @@ require "pro_tacts/vcard"
 require "pro_tacts/vcard/parser"
 
 module ProTacts
-  # One contact: its id, the card served for it, and the etag over that
-  # card's bytes — the one model of a contact
-  # (docs/plans/2026-09-01-contact-is-the-model.md). The id is the
-  # vCard's UID and the name in its href
-  # (docs/plans/2026-01-12-carddav-architecture.md).
+  # What a card says, whether or not the book holds it: the stored
+  # card, the birthday, and the lines its groups lend it, from which
+  # #vcard composes the card a client downloads — the one model of a
+  # contact
+  # (docs/plans/2026-09-01-contact-is-the-model.md, generalized by
+  # docs/plans/2026-10-25-contacts-on-entities.md, "The types").
+  #
+  # A Contact with no id is a card on its way somewhere rather than a
+  # record in the book: an import's preview, a group's lines read back
+  # (Group#reading), the index's reading of a card (ListedContact
+  # holds one beside the card's id, and answers none of its bytes). A
+  # StoredContact is this class with the card's id — the subclass keeps
+  # a card the book does not hold out of the screens that link to a
+  # contact — and only the store makes one of those.
   #
   # What it holds is the *stored* card — a VCard rather than its bytes,
   # since every caller handing one over already had a card in hand and
-  # a contact holding bytes would have to make one to answer anything —
+  # a class holding bytes would have to make one to answer anything —
   # with the birthday and the lines its groups lend beside it rather
   # than parsed back out of the card they compose into; #vcard composes
   # the served one from the three.
@@ -42,17 +51,13 @@ module ProTacts
   # plan gives under "Contact stops being a Data class": the paths that
   # answer in bytes never ask.
   class Contact
-    # @rbs @id: String
     # @rbs @stored: VCard
     # @rbs @birthday: Birthday?
     # @rbs @inherited: Array[Inherited]
     # @rbs @vcard: VCard
     # @rbs @etag: String
     # @rbs @lent_at: Hash[Integer, Group]
-
-    # Ids end up in paths and arrive from client-supplied hrefs, so an id
-    # outside this charset cannot be served.
-    ID_FORMAT = /\A[\w-]+\z/ #: Regexp
+    # @rbs @own: Contact
 
     # The structured shapes the accessors return: text value and types
     # for TEL (RFC 2426 section 3.3.1) and EMAIL (section 3.3.2), and
@@ -69,14 +74,15 @@ module ProTacts
     # (docs/plans/2026-09-05-web-card-editor.md), a repeatable row's
     # `property` that line's reading, which #rows only builds a row
     # from, so a save splicing it never meets a line that would not
-    # read, and `lent_by` the
-    # group lending the row, nil where the card's own (#lent_at).
+    # read, and an address's `lent_by` the group lending it, nil where
+    # the card's own (#lent_at) — a group lends no other row
+    # (db/migrations/004_groups.rb).
     # Data classes, whose members the inline syntax cannot read; the
     # signatures live in sig/pro_tacts/contact.rbs.
     # @rbs skip
-    Phone = Data.define(:value, :label_line, :types, :line, :property, :lent_by)
+    Phone = Data.define(:value, :label_line, :types, :line, :property)
     # @rbs skip
-    Email = Data.define(:value, :label_line, :types, :line, :property, :lent_by)
+    Email = Data.define(:value, :label_line, :types, :line, :property)
     # A handle: an IMPP (RFC 6350 section 6.4.3, from RFC 4770 for
     # 3.0) as Contacts.app spells one, the service its X-SERVICE-TYPE
     # parameter and the value the handle, with the URI scheme it sits
@@ -84,7 +90,7 @@ module ProTacts
     # `x-apple:` for a service with no scheme, Signal's case
     # (docs/plans/2026-10-18-signal-handles.md).
     # @rbs skip
-    Handle = Data.define(:service, :value, :scheme, :line, :property, :lent_by)
+    Handle = Data.define(:service, :value, :scheme, :line, :property)
     # @rbs skip
     Note = Data.define(:value, :line)
     # @rbs skip
@@ -476,32 +482,27 @@ module ProTacts
       %("#{Digest::SHA256.hexdigest(vcard.to_s)}")
     end
 
-    # A contact from its id, its stored card, its birthday, and the
-    # content lines it inherits from its groups. Why `birthday:` and
+    # A contact from a stored card, its birthday, and the content
+    # lines it inherits from its groups. Why `birthday:` and
     # `inherited:` are required and carry no default, and why the card
     # is `stored:` rather than `vcard:`, is
     # docs/plans/2026-09-05-contact-takes-its-structure.md, "The
     # contracts".
-    #
-    # The id check is here rather than behind a factory: a guard a
-    # caller can walk around by reaching for `new` is not a guard.
-    #: (id: String, stored: VCard, birthday: Birthday?, inherited: Array[Inherited]) -> void
-    def initialize(id:, stored:, birthday:, inherited:)
-      raise ArgumentError, "invalid contact id: #{id}" unless id.match?(ID_FORMAT)
-
-      @id = id
+    #: (stored: VCard, birthday: Birthday?, inherited: Array[Inherited]) -> void
+    def initialize(stored:, birthday:, inherited:)
       @stored = stored
       @birthday = birthday
       @inherited = inherited
     end
 
-    attr_reader :id
-
     # The stored card, without the birthday composed in — the editor's
     # handle on the bytes it mutates (docs/plans/2026-09-05-web-card-editor.md).
-    # Everything else this class answers describes #vcard, the card a
-    # client downloads; the stored one is what a surgical edit applies
-    # to, and what the store writes back after it.
+    # The card's own readings — the names, organization, phones,
+    # emails, and handles — answer from it: the served card adds only
+    # ADR, NOTE, and BDAY lines (#vcard), so they read the same over
+    # either, and a listing never pays for a composition. What a client
+    # downloads is #vcard, and the stored card is what a surgical edit
+    # applies to, and what the store writes back after it.
     attr_reader :stored
 
     # The model held beside the card (see the class comment) — the
@@ -585,33 +586,35 @@ module ProTacts
     def own
       return @own if defined?(@own)
 
-      @own = self.class.new(id: @id, stored: @stored, birthday: @birthday, inherited: [])
+      @own = Contact.new(stored: @stored, birthday: @birthday, inherited: [])
     end
 
     # The same contact over another card and birthday, still lent what
     # its groups lend it: what an import proposes this contact become
     # (Import::Merge), composed the way the stored one is so that the
     # editor rendered over it carries the etag its save will recompute.
+    # A proposal with no id: StoredContact keeps its id, and only the
+    # store makes one of those.
     #: (stored: VCard, birthday: Birthday?) -> Contact
     def with(stored:, birthday:)
-      self.class.new(id: @id, stored:, birthday:, inherited: @inherited)
+      Contact.new(stored:, birthday:, inherited: @inherited)
     end
 
     #: () -> String
     def etag
       return @etag if defined?(@etag)
 
-      @etag = self.class.etag_for(vcard)
+      @etag = Contact.etag_for(vcard)
     end
 
     # What a console session sees for one (console.rb): the default
     # would carry the stored card's whole bytes through @stored, which
-    # makes a listing of contacts unreadable at a prompt. #name
-    # composes and parses the card; no app path inspects a contact,
-    # so the parse is a session's price alone.
+    # makes a listing of contacts unreadable at a prompt. #name parses
+    # the card; no app path inspects a contact, so the parse is a
+    # session's price alone.
     #: () -> String
     def inspect
-      parts = ["id=#{id.inspect}"]
+      parts = [] #: Array[String]
       parts << "name=#{name.inspect}" if name
       "#<#{self.class.name} #{parts.join(" ")}>"
     end
@@ -650,7 +653,7 @@ module ProTacts
     # repeats into one issue.
     #: () -> Photo?
     def photo
-      property = vcard.property("PHOTO")
+      property = stored.property("PHOTO")
       return if property.nil?
 
       begin
@@ -660,14 +663,14 @@ module ProTacts
         return
       end
 
-      photo = Contact.photo_of(bytes)
-      if photo.nil?
+      picture = Contact.photo_of(bytes)
+      if picture.nil?
         Sentry.capture_message(
           "a card's PHOTO decoded to no image format this server recognizes",
           level: :warning,
         )
       end
-      photo
+      picture
     end
 
     # Whether the card carries a picture an avatar should ask the photo
@@ -675,7 +678,7 @@ module ProTacts
     # (Contact.photo_head?).
     #: () -> bool
     def photo?
-      value = vcard.property("PHOTO")&.value
+      value = stored.property("PHOTO")&.value
       !value.nil? && Contact.photo_head?(value)
     end
 
@@ -717,7 +720,7 @@ module ProTacts
     # FN's value (RFC 2426 section 3.1.1), in text form.
     #: () -> String?
     def name
-      text_of(vcard.property("FN"))
+      text_of(stored.property("FN"))
     end
 
     # N's components (RFC 2426 section 3.1.2: family; given; additional;
@@ -727,7 +730,7 @@ module ProTacts
     # free-text FN.
     #: () -> Array[String?]?
     def name_components
-      property = vcard.property("N")
+      property = stored.property("N")
       property && components_of(property)
     end
 
@@ -735,7 +738,7 @@ module ProTacts
     # whole value, as the card spells it, when it comma-lists several.
     #: () -> String?
     def nickname
-      text_of(vcard.property("NICKNAME"))
+      text_of(stored.property("NICKNAME"))
     end
 
     # The name a listing row shows: "Name (Nickname)" when the card
@@ -743,7 +746,8 @@ module ProTacts
     # known by kept beside it — and the plain name otherwise. The
     # card holds the two facts independently, and the detail card shows
     # them apart, the nickname under the name. Nil over a card with no
-    # name at all: the id a listing falls back to is ListedContact's.
+    # name at all: what it goes by then is the holder's id, where it has
+    # one (StoredContact, ListedContact).
     #: () -> String?
     def name_label
       return "#{name} (#{nickname})" if nickname && name
@@ -797,7 +801,7 @@ module ProTacts
     # apart yet.
     #: () -> String?
     def organization
-      text_of(vcard.property("ORG"))
+      text_of(stored.property("ORG"))
     end
 
     # Whether the card shows as a company rather than a person:
@@ -808,13 +812,13 @@ module ProTacts
     # carries ORG without the flag, and neither is bound to the other.
     #: () -> bool
     def company?
-      vcard.property("X-ABShowAs")&.text == "COMPANY"
+      stored.property("X-ABShowAs")&.text == "COMPANY"
     end
 
     #: () -> Array[Phone]
     def phones
       labels = label_lines
-      rows("TEL") { |property, line, lent_by|
+      rows("TEL") { |property, line|
         value = text_of(property)
         # RFC 2426 section 3.3.1: `voice` is the type every number has
         # by default, so it names none.
@@ -824,7 +828,6 @@ module ProTacts
           types: property.types - %w[voice],
           line:,
           property:,
-          lent_by:,
         ) if value
       }
     end
@@ -832,7 +835,7 @@ module ProTacts
     #: () -> Array[Email]
     def emails
       labels = label_lines
-      rows("EMAIL") { |property, line, lent_by|
+      rows("EMAIL") { |property, line|
         value = text_of(property)
         # RFC 2426 section 3.3.2: `internet` is the format every address
         # has by default, so it names none.
@@ -842,7 +845,6 @@ module ProTacts
           types: property.types - %w[internet],
           line:,
           property:,
-          lent_by:,
         ) if value
       }
     end
@@ -852,18 +854,20 @@ module ProTacts
     # the card's own, shown by #properties.
     #: () -> Array[Handle]
     def handles
-      rows("IMPP") { |property, line, lent_by|
+      rows("IMPP") { |property, line|
         scheme, handle = text_of(property)&.split(":", 2)
         next if scheme.nil? || handle.nil? || handle.empty?
 
-        Handle.new(service: property.parameter("X-SERVICE-TYPE"), value: handle, scheme:, line:, property:, lent_by:)
+        Handle.new(service: property.parameter("X-SERVICE-TYPE"), value: handle, scheme:, line:, property:)
       }
     end
 
+    # The served card's addresses, the member's own and what its
+    # groups lend alike, each told the group lending it (#lent_at).
     #: () -> Array[Address]
     def addresses
       labels = label_lines
-      rows("ADR") { |property, line, lent_by|
+      served_rows("ADR") { |property, line, lent_by|
         address_of(property, label_line: label_line_of(property, labels), line:, lent_by:)
       }
     end
@@ -879,7 +883,7 @@ module ProTacts
     # whatever its lines say.
     #: () -> Array[Note]
     def notes
-      rows("NOTE") { |property, line|
+      served_rows("NOTE") { |property, line|
         value = text_of(property)
         Note.new(value:, line:) if value
       }
@@ -968,17 +972,17 @@ module ProTacts
     end
 
     # A property group to the `X-ABLabel` line anchoring it — the
-    # label a group's lines carry, on a different line than the row it
-    # describes. Read off the composed card: a group lends only bare
-    # `ADR` and `NOTE` (db/migrations/004_groups.rb), so an inherited
-    # line can never collide with a member's own `item` numbering
-    # (docs/plans/2026-09-18-phone-labels.md, "Reading"). Keyed
+    # label a line's group carries, on a different line than the row it
+    # describes. Read off the stored card's own lines: a group lends
+    # only bare `ADR` and `NOTE` (db/migrations/004_groups.rb), so
+    # every label the served card carries is one the stored card
+    # brought (docs/plans/2026-09-18-phone-labels.md, "Reading"). Keyed
     # lowercased, a group name comparing without case as a property
     # name does and as EditedContact#label_of pairs them. A label with
     # no text labels nothing, and is left out.
     #: () -> Hash[String, VCard::Parser::Line]
     def label_lines
-      vcard.lines
+      stored.lines
         .filter_map { |line|
           property = line.property
           next if property.nil? || !property.name.casecmp?("X-ABLabel")
@@ -997,13 +1001,25 @@ module ProTacts
       labels[group.downcase] if group
     end
 
-    # The rows a repeatable property reads as: each line naming it
-    # folded by the block, which answers nil for a row with nothing
-    # to show — and told which group lends the line, the provenance a
-    # screen marks a row with, carried by position rather than read
-    # back off the bytes (#lent_at's reason).
-    #: [T] (String name) { (VCard::Parser::Property, VCard::Parser::Line, Group?) -> T? } -> Array[T]
+    # The rows a repeatable property reads as: each line of the stored
+    # card naming it folded by the block, which answers nil for a row
+    # with nothing to show.
+    #: [T] (String name) { (VCard::Parser::Property, VCard::Parser::Line) -> T? } -> Array[T]
     def rows(name)
+      stored.lines.filter_map { |line|
+        next unless line.names?(name)
+
+        property = line.property
+        yield(property, line) unless property.nil?
+      }
+    end
+
+    # #rows over the served card rather than the stored one, each row
+    # told which group lends its line — the provenance a screen marks a
+    # row with, carried by position rather than read back off the bytes
+    # (#lent_at's reason).
+    #: [T] (String name) { (VCard::Parser::Property, VCard::Parser::Line, Group?) -> T? } -> Array[T]
+    def served_rows(name)
       vcard.lines.each.with_index.filter_map { |line, index|
         next unless line.names?(name)
 

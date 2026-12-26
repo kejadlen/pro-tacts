@@ -97,13 +97,13 @@ class ContactTest < Minitest::Test
   end
 
   def test_inspect_shows_the_id_and_name_and_not_the_card
-    assert_equal %(#<ProTacts::Contact id="aiden" name="Aiden">), contact.inspect
+    assert_equal %(#<ProTacts::StoredContact id="aiden" name="Aiden">), contact.inspect
   end
 
   def test_inspect_without_a_name_shows_only_the_id
     bare = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:none\r\nEND:VCARD\r\n"
 
-    assert_equal %(#<ProTacts::Contact id="aiden">), contact(bare).inspect
+    assert_equal %(#<ProTacts::StoredContact id="aiden">), contact(bare).inspect
   end
 
   def test_reads_the_name_components
@@ -405,7 +405,7 @@ class ContactTest < Minitest::Test
     bare = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:zz9\r\nEND:VCARD\r\n", id: "znorth")
 
     assert_equal "", bare.initials
-    assert_equal "Z", ProTacts::ListedContact.new(bare, photo: false).initials
+    assert_equal "Z", ProTacts::ListedContact.new(id: bare.id, contact: bare, photo: false).initials
   end
 
   # A blank FN is no name — empty values read as absent (see
@@ -414,7 +414,7 @@ class ContactTest < Minitest::Test
     blank = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:\r\nUID:b\r\nEND:VCARD\r\n")
 
     assert_equal "", blank.initials
-    assert_equal "A", ProTacts::ListedContact.new(blank, photo: false).initials
+    assert_equal "A", ProTacts::ListedContact.new(id: blank.id, contact: blank, photo: false).initials
   end
 
   # N with only one of given/family present (a mononym, or a card that
@@ -593,14 +593,6 @@ class ContactTest < Minitest::Test
 
     assert_equal card, contact(card, inherited: []).vcard.to_s
     assert_equal ProTacts::Contact.etag_for(ProTacts::VCard.new(card)), contact(card).etag
-  end
-
-  # Inherited lines are card contents like any other: a group's number
-  # is a phone on the member's card.
-  def test_the_accessors_read_inherited_lines
-    card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Aiden\r\nUID:aiden\r\nEND:VCARD\r\n"
-
-    assert_equal "+44 20 5555 0100", contact(card, inherited: ["TEL;TYPE=home:+44 20 5555 0100"]).phones.first&.value
   end
 
   # Which lines a group lends is the composed card's own question:

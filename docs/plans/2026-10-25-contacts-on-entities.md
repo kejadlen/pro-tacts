@@ -103,10 +103,12 @@ The types follow the model:
   store fills in the components. Only the store makes one. The
   subclass is what lets the type checker keep an entity-less card out
   of the screens that link by entity.
-- A `ContactReadings` module holds the readers over card bytes (name,
-  nickname, sort, organization, TEL, EMAIL, and IMPP). `ContactDetails`
-  and `ListedContact` both include it, which replaces the forwarding.
-  Addresses and the note are read from components.
+- `ContactDetails` holds the readers over card bytes (name, nickname,
+  sort, organization, TEL, EMAIL, and IMPP), and `ListedContact`
+  forwards to the one it holds. A nameless card reads as no name:
+  `ListedContact` falls back to the id for its row, and `Contact` for
+  the edit screen's title. Addresses and the note are read from
+  components.
 - `Group` reads its addresses and its note from its components. Nothing
   builds a contact over a group, and `GroupDetails` never needs to
   exist.
@@ -132,7 +134,7 @@ Each step builds and passes on its own:
    out of `cards.vcard` and `group_properties`, and drop
    `group_properties`. Composition, `EditedContact`, search, and the
    group editor all read and write components from this step on.
-4. Split `ContactDetails` from `Contact` and add `ContactReadings`.
+4. Split `ContactDetails` from `Contact`.
 5. Name contacts by entity in admin URLs, with `Store#card_id_of`
    resolving the card. A minted id is random, so tests ask the store
    for a contact's path instead of predicting it.
