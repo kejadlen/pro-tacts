@@ -9,7 +9,7 @@ module ProTacts
     # GET /groups — every group and how many cards it lends to, with
     # the create dialog riding along hidden the way the dashboard's
     # does (see ContactDialog for why a popover). A group needs nothing
-    # to exist — no name, no lines, no members (db/migrations/
+    # to exist — no name, no components, no members (db/migrations/
     # 005_group_identity.rb) — so the dialog's one field is optional,
     # and a create lands on the new group's editor, where everything
     # it will hold is added.

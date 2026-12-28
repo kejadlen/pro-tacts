@@ -1,46 +1,52 @@
 require "pro_tacts/contact"
 
 module ProTacts
-  # A contact in the book: a Contact with the id it is stored under —
-  # the card's, the vCard's UID and the name in its href
+  # A contact in the book: a Contact with the two ids it is stored
+  # under. #id is the card's — the vCard's UID and the name in its href
   # (docs/plans/2026-01-12-carddav-architecture.md), what DAV hrefs and
-  # the admin screens' URLs name. Everything a contact says is the
-  # superclass's; what the subclass adds is the id, and the label a
-  # nameless card goes by, which a contact the book does not hold cannot
-  # hand the screens that
-  # link to one — the type checker keeps an import's preview out of
-  # those screens (docs/plans/2026-10-25-contacts-on-entities.md, "The
-  # types"). The name follows StoredAddress: the store's id beside what
-  # the thing says.
+  # the admin screens' URLs name. #entity_id is the entity's, minted
+  # apart from the card because a client chooses the href and
+  # Store#reid moves it (db/migrations/016_entities.rb); the addresses
+  # and note are keyed by it. Everything a contact says is the
+  # superclass's; what the subclass adds is the ids, and the label a
+  # nameless card goes by, which an entity-less contact cannot hand the
+  # screens that link to one — the type checker keeps an import's
+  # preview out of those screens
+  # (docs/plans/2026-10-25-contacts-on-entities.md, "The types"). The
+  # name follows StoredAddress: the store's ids beside what the thing
+  # says.
   #
-  # Only the store makes one: a StoredContact is a card the book holds,
-  # composed with what its groups lend it. A card on its way in — an
-  # import's preview, a submission being read back — is a Contact
-  # until the store writes it.
+  # Only the store makes one: a StoredContact's components are the
+  # entity's rows, and the store is the one reader of them that writes.
+  # A card on its way in — an import's preview, a submission being read
+  # back — is a Contact until the store writes it.
   class StoredContact < Contact
     # @rbs @id: String
+    # @rbs @entity_id: String
 
     # Ids end up in paths and arrive from client-supplied hrefs, so an id
     # outside this charset cannot be served.
     ID_FORMAT = /\A[\w-]+\z/ #: Regexp
 
-    # A contact from its id over what the store read for it.
-    # Why `birthday:` and `inherited:` are required and carry no
-    # default, and why the card is `stored:` rather than `vcard:`, is
+    # A contact from its ids over what the store read for it.
+    # Why `birthday:` and the rest are required and carry no default,
+    # and why the card is `stored:` rather than `vcard:`, is
     # docs/plans/2026-09-05-contact-takes-its-structure.md, "The
     # contracts".
     #
     # The id check is here rather than behind a factory: a guard a
-    # caller can walk around by reaching for `new` is not a guard.
-    #: (id: String, stored: VCard, birthday: Birthday?, inherited: Array[Contact::Inherited]) -> void
-    def initialize(id:, stored:, birthday:, inherited:)
+    # caller can walk around by reaching for `new` is not a guard. The
+    # entity's id is the store's own minting, never a client's.
+    #: (id: String, entity_id: String, stored: VCard, birthday: Birthday?, addresses: Array[Contact::Address], note: String?, lent: Array[Contact::Lent]) -> void
+    def initialize(id:, entity_id:, stored:, birthday:, addresses:, note:, lent:)
       raise ArgumentError, "invalid contact id: #{id}" unless id.match?(ID_FORMAT)
 
       @id = id
-      super(stored:, birthday:, inherited:)
+      @entity_id = entity_id
+      super(stored:, birthday:, addresses:, note:, lent:)
     end
 
-    attr_reader :id
+    attr_reader :id, :entity_id
 
     #: () -> String
     def name_label = super || id
