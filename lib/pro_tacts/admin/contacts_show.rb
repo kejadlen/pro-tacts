@@ -25,7 +25,7 @@ module ProTacts
       # `related` is who shares a family-sized group with the contact
       # (Group#family_sized?), the route's to choose, required for the
       # groups' reason.
-      #: (Contact contact, String login, Array[ListedGroup] groups, Array[ListedContact] related, Array[Store::GroupChoice] all_groups, Array[Store::Change] changes, ?notice: String?) -> void
+      #: (StoredContact contact, String login, Array[ListedGroup] groups, Array[ListedContact] related, Array[Store::GroupChoice] all_groups, Array[Store::Change] changes, ?notice: String?) -> void
       def initialize(contact:, login:, groups:, related:, all_groups:, changes:, notice: nil)
         @contact = contact
         @login = login

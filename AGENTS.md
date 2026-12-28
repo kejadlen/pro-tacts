@@ -41,7 +41,10 @@ lib/pro_tacts/
 │                   # a form back into a card
 ├── import/         # An uploaded .vcf: read, matched, and written
 ├── store.rb        # Sequel over SQLite, and every write
-├── contact.rb      # The one model of a contact
+├── contact.rb      # What a card says, whether or not the
+│                   # book holds it, and the card it composes
+├── stored_contact.rb # A contact the book holds, with its
+│                   # card's id
 ├── edited_contact.rb # A submission read against the contact it
 │                   # replaces, for Store#put
 ├── vcard.rb        # A card: its bytes, and the writer's half

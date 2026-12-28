@@ -29,7 +29,7 @@ module ProTacts
       # A created contact's card: the envelope RFC 2426 section 4
       # requires — BEGIN, VERSION, and the N and FN that section makes
       # mandatory — plus the UID this server's id model is (see
-      # Contact). Nothing else: a created card has no prior octets to
+      # StoredContact). Nothing else: a created card has no prior octets to
       # preserve, and every other property arrives by editing the
       # record later. The names escape, because a name is text — a
       # comma or semicolon in one must not read as structure (RFC 2426

@@ -1,7 +1,7 @@
 require_relative "../../test_helper"
 
 require "pro_tacts/admin/search"
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/group"
 require "pro_tacts/store"
 require "pro_tacts/vcard"
@@ -12,7 +12,7 @@ class SearchTest < Minitest::Test
   # Store#search_keys_by_recency hands them over.
   def row(id, name, *lines)
     bytes = ["BEGIN:VCARD", "VERSION:3.0", "FN:#{name}", "UID:#{id}", *lines, "END:VCARD", ""].join("\r\n")
-    contact = ProTacts::Contact.new(id:, stored: ProTacts::VCard.new(bytes), birthday: nil, inherited: [])
+    contact = ProTacts::StoredContact.new(id:, stored: ProTacts::VCard.new(bytes), birthday: nil, inherited: [])
     [id, ProTacts::Admin::Search.key(contact)]
   end
 

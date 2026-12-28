@@ -42,12 +42,12 @@ module ProTacts
     end
 
     # The group's lines read through the one model that knows how to
-    # read an address and a note — a Contact over a card made of
+    # read an address and a note — Contact over a card made of
     # those lines and nothing else — for the screens that render and
     # edit them. It composes nothing and is never stored or served.
     #: () -> Contact
     def reading
-      Contact.new(id:, stored: VCard.new(lines.map { "#{it}\r\n" }.join), birthday: nil, inherited: [])
+      Contact.new(stored: VCard.new(lines.map { "#{it}\r\n" }.join), birthday: nil, inherited: [])
     end
 
     # Whether this is one of the `sync:` groups, for the listings

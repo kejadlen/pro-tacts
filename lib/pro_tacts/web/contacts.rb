@@ -92,7 +92,7 @@ module ProTacts
           # not_found handler fills in, same as the page below.
           if contact
             response["Content-Type"] = "text/html; charset=utf-8"
-            Admin::ContactsEdit.call(contact:, login: @login, back: edit_back(contact))
+            Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", back: edit_back(contact))
           end
         end
 
@@ -189,7 +189,7 @@ module ProTacts
     # own screen by default; the walk renders its row's card in
     # place — and `land` is where a successful save redirects, the
     # contact's page by default.
-    #: (untyped r, String id, ?refuse: ^(Contact, ?notice: String) -> String, ?land: String?) -> String?
+    #: (untyped r, String id, ?refuse: ^(StoredContact, ?notice: String) -> String, ?land: String?) -> String?
     def apply_edit(r, id, refuse: ->(contact, notice:) { edit_screen(contact, notice:) }, land: nil)
       contact = store.contact(id)
       return if contact.nil?
@@ -323,13 +323,13 @@ module ProTacts
       r.redirect "/groups/#{store.create_group(members:)}", 303
     end
 
-    #: (Contact contact, ?notice: String) -> String
+    #: (StoredContact contact, ?notice: String) -> String
     def new_group_screen(contact, notice: nil)
       response["Content-Type"] = "text/html; charset=utf-8"
       Admin::GroupsNew.call(contact:, contacts: store.listed_contacts, login: @login, notice:)
     end
 
-    #: (Contact contact, ?notice: String) -> String
+    #: (StoredContact contact, ?notice: String) -> String
     def contact_screen(contact, notice: nil)
       response["Content-Type"] = "text/html; charset=utf-8"
       groups = store.listed_groups_of(contact.id, first: Admin::GroupTag::SHOWN)
@@ -348,16 +348,16 @@ module ProTacts
       )
     end
 
-    #: (Contact contact, ?notice: String) -> String
+    #: (StoredContact contact, ?notice: String) -> String
     def edit_screen(contact, notice: nil)
       response["Content-Type"] = "text/html; charset=utf-8"
-      Admin::ContactsEdit.call(contact:, login: @login, notice:, back: edit_back(contact))
+      Admin::ContactsEdit.call(contact:, login: @login, action: "/contacts/#{contact.id}", notice:, back: edit_back(contact))
     end
 
     # The edit's way back, named by the route rather than left to the
     # view: the import's editor passes none, its navigation being the
     # list beside it.
-    #: (Contact contact) -> [String, String]
+    #: (StoredContact contact) -> [String, String]
     def edit_back(contact)
       ["/contacts/#{contact.id}", contact.name || contact.id]
     end

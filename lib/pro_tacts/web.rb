@@ -8,7 +8,7 @@ require "rack/deflater"
 require "rack/rewindable_input"
 require "roda"
 
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/exchange_log"
 require "pro_tacts/refusal_alerts"
 require "pro_tacts/store"
@@ -18,7 +18,7 @@ require "roda/plugins/dav_verbs"
 
 module ProTacts
   class Web < Roda
-    # @rbs @contacts: Array[Contact]?
+    # @rbs @contacts: Array[StoredContact]?
     # @rbs @ctag: String?
     # @rbs @login: String
     # @rbs @book: Set[String]?

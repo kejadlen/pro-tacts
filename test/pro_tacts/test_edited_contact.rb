@@ -3,7 +3,7 @@ require_relative "../test_helper"
 require "hegel"
 
 require "pro_tacts/birthday"
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/edited_contact"
 require "pro_tacts/store"
 require "pro_tacts/vcard"
@@ -40,7 +40,7 @@ class EditedContactTest < Minitest::Test
   def with_lines(*lines) = AIDEN.sub("END:VCARD\r\n", lines.map { "#{it}\r\n" }.join + "END:VCARD\r\n")
 
   def before(stored = AIDEN, birthday: nil, inherited: [])
-    ProTacts::Contact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday:, inherited:)
+    ProTacts::StoredContact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday:, inherited:)
   end
 
   # The card a synced client submits: what it changed, with the marker

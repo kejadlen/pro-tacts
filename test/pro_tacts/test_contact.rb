@@ -4,7 +4,8 @@ require_relative "../photo_card"
 require "base64"
 require "digest"
 
-require "pro_tacts/contact"
+require "pro_tacts/listed_contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/vcard"
 
 class ContactTest < Minitest::Test
@@ -31,7 +32,7 @@ class ContactTest < Minitest::Test
 
   def contact(bytes = CARD, id: "aiden", birthday: nil, inherited: [], group: GROUP)
     lent = inherited.each_with_index.map { |line, position| ProTacts::Contact::Inherited.new(group:, position:, line:) }
-    ProTacts::Contact.new(id:, stored: ProTacts::VCard.new(bytes), birthday:, inherited: lent)
+    ProTacts::StoredContact.new(id:, stored: ProTacts::VCard.new(bytes), birthday:, inherited: lent)
   end
 
   # The decode's refusal reports (see #photo); the transport this pins
@@ -96,13 +97,13 @@ class ContactTest < Minitest::Test
   end
 
   def test_inspect_shows_the_id_and_name_and_not_the_card
-    assert_equal %(#<ProTacts::Contact id="aiden" name="Aiden">), contact.inspect
+    assert_equal %(#<ProTacts::StoredContact id="aiden" name="Aiden">), contact.inspect
   end
 
   def test_inspect_without_a_name_shows_only_the_id
     bare = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:none\r\nEND:VCARD\r\n"
 
-    assert_equal %(#<ProTacts::Contact id="aiden">), contact(bare).inspect
+    assert_equal %(#<ProTacts::StoredContact id="aiden">), contact(bare).inspect
   end
 
   def test_reads_the_name_components
@@ -401,17 +402,19 @@ class ContactTest < Minitest::Test
   end
 
   def test_initials_fall_back_to_the_id_when_there_is_no_name_at_all
-    bare = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:zz9\r\nEND:VCARD\r\n"
+    bare = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:zz9\r\nEND:VCARD\r\n", id: "znorth")
 
-    assert_equal "Z", contact(bare, id: "znorth").initials
+    assert_equal "", bare.initials
+    assert_equal "Z", ProTacts::ListedContact.new(id: bare.id, contact: bare, photo: false).initials
   end
 
   # A blank FN is no name — empty values read as absent (see
   # Contact) — so initials fall back to the id like any nameless card.
   def test_initials_of_a_blank_name_fall_back_to_the_id
-    blank = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:\r\nUID:b\r\nEND:VCARD\r\n"
+    blank = contact("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:\r\nUID:b\r\nEND:VCARD\r\n")
 
-    assert_equal "A", contact(blank).initials
+    assert_equal "", blank.initials
+    assert_equal "A", ProTacts::ListedContact.new(id: blank.id, contact: blank, photo: false).initials
   end
 
   # N with only one of given/family present (a mononym, or a card that
@@ -563,7 +566,7 @@ class ContactTest < Minitest::Test
       ProTacts::Contact::Inherited.new(group: GROUP, position: 1, line: "NOTE:Gate code 1854."),
       ProTacts::Contact::Inherited.new(group: other, position: 0, line: "NOTE:Sunday mornings."),
     ]
-    contact = ProTacts::Contact.new(id: "aiden", stored: ProTacts::VCard.new(CARD), birthday: nil, inherited: lent)
+    contact = ProTacts::StoredContact.new(id: "aiden", stored: ProTacts::VCard.new(CARD), birthday: nil, inherited: lent)
 
     assert_equal(
       [
@@ -590,14 +593,6 @@ class ContactTest < Minitest::Test
 
     assert_equal card, contact(card, inherited: []).vcard.to_s
     assert_equal ProTacts::Contact.etag_for(ProTacts::VCard.new(card)), contact(card).etag
-  end
-
-  # Inherited lines are card contents like any other: a group's number
-  # is a phone on the member's card.
-  def test_the_accessors_read_inherited_lines
-    card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Aiden\r\nUID:aiden\r\nEND:VCARD\r\n"
-
-    assert_equal "+44 20 5555 0100", contact(card, inherited: ["TEL;TYPE=home:+44 20 5555 0100"]).phones.first&.value
   end
 
   # Which lines a group lends is the composed card's own question:

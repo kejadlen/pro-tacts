@@ -15,7 +15,7 @@ module ProTacts
     # Nothing here writes. The editor renders over #contact, and the
     # save derives it again to check the etag the form carried.
     class Merge
-      # @rbs @into: Contact
+      # @rbs @into: StoredContact
       # @rbs @labels: Hash[String, Array[VCard::Parser::Line]]
       # @rbs @groups: Hash[String, String]
       # @rbs @named_groups: Array[String]
@@ -38,7 +38,7 @@ module ProTacts
 
       # The contact the card is folded into, and the card: the staged
       # one, already pared to what this book reads (Vcf.read).
-      #: (Contact into, VCard card) -> void
+      #: (StoredContact into, VCard card) -> void
       def initialize(into, card)
         @into = into
         @labels = labels(card)

@@ -4,7 +4,7 @@ require "hegel"
 
 require "pro_tacts/admin/card_form"
 require "pro_tacts/birthday_line"
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/vcard"
 
 # The editor's save over the card it was rendered from, apart from the
@@ -85,7 +85,7 @@ class CardFormTest < Minitest::Test
         },
       ]
       stored = ["BEGIN:VCARD#{eol}", "VERSION:3.0#{eol}", *lines, "UID:aiden#{eol}", "END:VCARD#{eol}"].join
-      contact = ProTacts::Contact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday: nil, inherited: [])
+      contact = ProTacts::StoredContact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday: nil, inherited: [])
       params = untouched(contact)
 
       saved = ProTacts::Admin::CardForm.contact_card(
@@ -113,7 +113,7 @@ class CardFormTest < Minitest::Test
         ["#{group && "#{group}."}#{header}:+1-555-010#{index}\r\n", *(label ? ["#{group}.X-ABLabel:#{label}\r\n"] : [])]
       }.flatten
       stored = ["BEGIN:VCARD\r\n", "VERSION:3.0\r\n", "N:Lovelace;Ada;;;\r\n", "FN:Ada Lovelace\r\n", *lines, "UID:aiden\r\n", "END:VCARD\r\n"].join
-      contact = ProTacts::Contact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday: nil, inherited: [])
+      contact = ProTacts::StoredContact.new(id: "aiden", stored: ProTacts::VCard.new(stored), birthday: nil, inherited: [])
       field, rows = tc.draw(sampled_from([["phone", :phones], ["email", :emails]].select { contact.public_send(it[1]).any? }))
       row = tc.draw(sampled_from(contact.public_send(rows)))
       label = tc.draw(sampled_from(["", "home", "Work", "cell", "other", "Google Voice", "home, work", "lab, too"]))
@@ -121,7 +121,7 @@ class CardFormTest < Minitest::Test
       params[field] = params.fetch(field).merge(row.line.digest => {"label" => label, "value" => row.value})
 
       saved = ProTacts::Admin::CardForm.contact_card(contact, false, "Ada", "", "Lovelace", params)
-      after = ProTacts::Contact.new(id: "aiden", stored: saved, birthday: nil, inherited: [])
+      after = ProTacts::StoredContact.new(id: "aiden", stored: saved, birthday: nil, inherited: [])
       relabelled = after.public_send(rows).find { it.value == row.value }
 
       expected = {"" => nil, "Work" => "work", "other" => "Other"}.fetch(label, label)

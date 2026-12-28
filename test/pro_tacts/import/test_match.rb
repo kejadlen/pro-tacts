@@ -2,7 +2,7 @@ require_relative "../../test_helper"
 
 require "hegel"
 
-require "pro_tacts/contact"
+require "pro_tacts/stored_contact"
 require "pro_tacts/import/match"
 
 # The contacts an arriving card might be
@@ -14,7 +14,7 @@ class ImportMatchTest < Minitest::Test
 
   def contact(id, name, *lines)
     card = ["BEGIN:VCARD", "VERSION:3.0", "FN:#{name}", *lines, "UID:#{id}", "END:VCARD", ""].join("\r\n")
-    ProTacts::Contact.new(id:, stored: ProTacts::VCard.new(card), birthday: nil, inherited: [])
+    ProTacts::StoredContact.new(id:, stored: ProTacts::VCard.new(card), birthday: nil, inherited: [])
   end
 
   def test_the_distance_is_levenshteins
@@ -104,7 +104,7 @@ class ImportMatchTest < Minitest::Test
   end
 
   def test_a_card_with_nothing_to_compare_matches_nothing
-    arriving = ProTacts::Contact.new(
+    arriving = ProTacts::StoredContact.new(
       id: "0", stored: ProTacts::VCard.new("BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n"), birthday: nil, inherited: [],
     )
 

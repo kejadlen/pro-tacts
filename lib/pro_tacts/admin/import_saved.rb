@@ -17,7 +17,7 @@ module ProTacts
     # (`land`) rather than away from the walk. The details are
     # ContactCard's, the one renderer of a contact's record.
     class ImportSaved < Phlex::HTML
-      # @rbs @contact: Contact
+      # @rbs @contact: StoredContact
       # @rbs @login: String
       # @rbs @groups: Array[ListedGroup]
       # @rbs @all_groups: Array[Store::GroupChoice]
@@ -27,7 +27,7 @@ module ProTacts
       # @rbs @land: String
       # @rbs @notice: String?
 
-      #: (contact: Contact, login: String, groups: Array[ListedGroup], all_groups: Array[Store::GroupChoice], aside: Phlex::HTML, sidebar: Phlex::HTML, edit: String, land: String, ?notice: String?) -> void
+      #: (contact: StoredContact, login: String, groups: Array[ListedGroup], all_groups: Array[Store::GroupChoice], aside: Phlex::HTML, sidebar: Phlex::HTML, edit: String, land: String, ?notice: String?) -> void
       def initialize(contact:, login:, groups:, all_groups:, aside:, sidebar:, edit:, land:, notice: nil)
         @contact = contact
         @login = login
